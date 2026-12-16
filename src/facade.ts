@@ -67,7 +67,9 @@ export function towers(lots: Lot[]) {
       }
     `,
   })
-  const mesh = new T.InstancedMesh(geo, material, lots.length)
+  const mesh = new T.InstancedMesh(geo, material, Math.max(lots.length, 1))
+  mesh.count = lots.length
+  if (!lots.length) mesh.setColorAt(0, new T.Color())
   lots.forEach((l, i) => {
     mesh.setMatrixAt(i, new T.Matrix4().makeScale(l.w, l.h, l.w).setPosition(l.x, l.h / 2, l.z))
     mesh.setColorAt(i, new T.Color(l.district.color))

@@ -27,13 +27,12 @@ function resolve(path: string, ref: string, paths: Set<string>) {
   }
 }
 
-export function analyze(path: string, source: string, paths: Set<string>): Building {
+export function parseFile(path: string, source: string): Building {
   const lines = source ? source.split(/\r\n?|\n/).length - Number(/[\r\n]$/.test(source)) : 0
   const imports = new Set<string>()
   let functions = 0
   const add = (value: string) => {
-    const target = resolve(path, value, paths)
-    if (target && target !== path) imports.add(target)
+    if (value.startsWith('.')) imports.add(value)
   }
   function visit(node: Node) {
     switch (node.type) {
@@ -83,4 +82,17 @@ export function analyze(path: string, source: string, paths: Set<string>): Build
     return { path, lines, functions: null, imports: [] }
   }
   return { path, lines, functions, imports: [...imports].sort() }
+}
+
+// A path can become resolvable even if the importing file hasn't changed.
+export function linkFile(parsed: Building, paths: Set<string>): Building {
+  const resolved = new Set<string>()
+  for (const specifier of parsed.imports) {
+    const target = resolve(parsed.path, specifier, paths)
+    if (target && target !== parsed.path) resolved.add(target)
+  }
+  return { ...parsed, imports: [...resolved].sort() }
+}
+export function analyze(path: string, source: string, paths: Set<string>): Building {
+  return linkFile(parseFile(path, source), paths)
 }

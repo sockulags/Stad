@@ -1,4 +1,5 @@
 export type Building = {
+  digest?: string
   path: string
   lines: number
   functions: number | null

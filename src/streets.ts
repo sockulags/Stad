@@ -1,12 +1,17 @@
 import * as T from 'three'
-import { pitch, road, type Block } from './layout.ts'
+import { pitch, road, type Block, type Lot } from './layout.ts'
 
 // Model curbs, roofs, parks and markings as batches instead of individual meshes.
-export function streets(blocks: Block[]) {
+export function streets(blocks: Block[], old?: Map<string, Lot>) {
+  let roofOffset = 0
+  const animate: ((t: number) => void)[] = []
   const group = new T.Group()
   const cube = new T.BoxGeometry()
   const leaf = new T.IcosahedronGeometry(0.5)
-  const batches = new Map<T.BufferGeometry, { matrix: T.Matrix4; color: T.Color }[]>()
+  const batches = new Map<
+    T.BufferGeometry,
+    { matrix: T.Matrix4; color: T.Color; offset: number }[]
+  >()
   function part(
     x: number,
     y: number,
@@ -21,6 +26,7 @@ export function streets(blocks: Block[]) {
     batches.get(g)!.push({
       matrix: new T.Matrix4().makeScale(w, h, d).setPosition(x, y, z),
       color: new T.Color(c),
+      offset: roofOffset,
     })
   }
   function tree(x: number, z: number, i: number) {
@@ -75,6 +81,7 @@ export function streets(blocks: Block[]) {
       used.add(tile(a, b))
       part(a, -0.035, b, pitch - 0.23, 0.07, pitch - 0.23, 0x3c495e)
       part(a, 0.01, b, s + 0.12, 0.1, s + 0.12, 0x131e30)
+      roofOffset = old ? (old.get(l.file.path)?.h ?? 0) - h : 0
       const roof = tint.clone().multiplyScalar(0.22).add(new T.Color(0x202b3e))
       part(a, h + 0.09, b, s * 0.45, 0.18, s * 0.51, roof)
       if (seed % 3 === 0) part(a + 0.22, h + 0.14, b - 0.12, s * 0.3, 0.27, s * 0.28, roof)
@@ -84,6 +91,7 @@ export function streets(blocks: Block[]) {
         part(a, h + 1.26, b, 0.098, 0.098, 0.098, 0xff5569)
         part(a, h + 0.42, b, s * 0.3, 0.023, s * 0.31, tint)
       }
+      roofOffset = 0
       if (s < 1.38 && seed % 2 === 0) tree(a + 0.72, b + 0.67, seed)
     }
     // Leave empty lots as little parks.
@@ -107,9 +115,19 @@ export function streets(blocks: Block[]) {
       mesh.setMatrixAt(i, matrix)
       mesh.setColorAt(i, color)
     })
+    const moving = parts.flatMap(({ matrix, offset }, i) =>
+      offset ? [{ base: matrix.elements[13], offset, i }] : [],
+    )
+    if (moving.length)
+      animate.push((t) => {
+        for (const { base, offset, i } of moving)
+          mesh.instanceMatrix.array[i * 16 + 13] = base + offset * (1 - t)
+        mesh.instanceMatrix.needsUpdate = true
+        mesh.boundingSphere = null
+      })
     group.add(mesh)
   }
-  return group
+  return { group, move: (t: number) => animate.forEach((f) => f(t)) }
 }
 
 export function ground(size: number) {

@@ -29,6 +29,18 @@ function slots(n: number) {
   return { cols, rows, list: list.sort((a, b) => a.score - b.score) }
 }
 
+export function dimensions(districts: District[]) {
+  const max = Math.max(1, ...districts.flatMap((d) => d.items.map((f) => f.lines)))
+  const scale = Math.min(
+    8,
+    2 + Math.sqrt(districts.reduce((sum, d) => sum + d.items.length, 0)) * 0.55,
+  )
+  return (file: Building, seed: number) => ({
+    h: 0.52 + scale * (file.lines / max) ** 0.72,
+    w: 0.94 + 0.54 * Math.min(1, Math.sqrt((file.functions ?? 0) / 50)) + (seed % 5) * 0.045,
+  })
+}
+
 export function layout(districts: District[]) {
   const columns = Math.ceil(Math.sqrt(districts.length))
   const rows = Math.ceil(districts.length / columns)
@@ -44,11 +56,7 @@ export function layout(districts: District[]) {
   function center(lengths: number[], i: number) {
     return lengths.reduce((n, len, j) => n + (Math.sign(i - j) * (len + road)) / 2, 0)
   }
-  const max = Math.max(1, ...districts.flatMap((d) => d.items.map((f) => f.lines)))
-  const scale = Math.min(
-    8,
-    2 + Math.sqrt(districts.reduce((sum, d) => sum + d.items.length, 0)) * 0.55,
-  )
+  const measure = dimensions(districts)
   return districts.map((d, i) => {
     const col = i % columns,
       row = Math.floor(i / columns)
@@ -69,8 +77,7 @@ export function layout(districts: District[]) {
           seed,
           x: x + p.x - dx,
           z: z + p.z - dz,
-          h: 0.52 + scale * (file.lines / max) ** 0.72,
-          w: 0.94 + 0.54 * Math.min(1, Math.sqrt((file.functions ?? 0) / 50)) + (seed % 5) * 0.045,
+          ...measure(file, seed),
         }
       })
     return { x, z, w, depth, lots, district: d }

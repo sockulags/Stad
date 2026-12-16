@@ -4,6 +4,8 @@ import { layout, road, type Lot } from './layout.ts'
 import type { District } from './model.ts'
 import { Walker } from './walk.ts'
 import { towers } from './facade.ts'
+import { construction, transition } from './construction.ts'
+import type { Change } from './history.ts'
 import { ground, streets } from './streets.ts'
 
 export type Selection = { file?: string; district?: number; links: boolean }
@@ -91,6 +93,8 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
   controls.zoomToCursor = true
   const walker = new Walker()
   let blocks: ReturnType<typeof layout> = []
+  let boundsBlocks: ReturnType<typeof layout> = []
+  let animate: ((now: number) => boolean) | undefined
   let walking = false
   let grid: ReturnType<typeof ground>
   function walk(enabled: boolean) {
@@ -136,14 +140,14 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
   function resize() {
     width = canvas.clientWidth
     height = canvas.clientHeight
-    if (!width || !height || !lots.length) return
+    if (!width || !height || !boundsBlocks.length) return
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75))
     renderer.setSize(width, height, false)
     if (width < height * 0.8) north.set(1, 1.56, 0.19).normalize()
     else north.set(0.69, 0.86, 1).normalize()
     const bounds = new T.Box3()
     const basis = new T.Matrix4().lookAt(north, new T.Vector3(), camera.up).invert()
-    for (const l of lots) {
+    for (const l of boundsBlocks.flatMap((b) => b.lots)) {
       for (const y of [-0.6, l.h + 1.4])
         for (const x of [-1.6, 1.6])
           for (const z of [-1.6, 1.6]) {
@@ -151,7 +155,7 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
           }
     }
     // Sparse districts may have parks and roads beyond the outermost files.
-    for (const block of blocks) {
+    for (const block of boundsBlocks) {
       for (const x of [-1, 1])
         for (const z of [-1, 1]) {
           bounds.expandByPoint(
@@ -194,27 +198,60 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
     } else
       flight = { from: controls.target.clone(), to, start: performance.now(), a: camera.zoom, b }
   }
-  function show(groups: District[]) {
+  function show(
+    groups: District[],
+    recording?: {
+      frame: ReturnType<typeof layout>
+      plan: ReturnType<typeof layout>
+      changes: Change[]
+      keepCamera: boolean
+    },
+  ) {
+    const old = byPath
+    animate = undefined
     dispose(world)
-    blocks = layout(groups)
+    blocks = recording?.frame ?? layout(groups)
+    boundsBlocks = recording?.plan ?? blocks
     lots = blocks.flatMap((b) => b.lots)
     byPath = new Map(lots.map((l) => [l.file.path, l]))
     mesh = towers(lots)
-    fit()
+    if (!recording?.keepCamera) fit()
+    else resize()
     grid = ground(span)
-    world.add(mesh, streets(blocks), grid)
+    const motion = recording?.keepCamera && !reduce.matches
+    const street = streets(blocks, motion ? old : undefined)
+    world.add(mesh, street.group, grid)
+    if (recording) {
+      const rotate = construction(
+        lots,
+        recording.keepCamera ? old : new Map(),
+        recording.changes,
+        world,
+      )
+      if (motion) {
+        const grow = transition(lots, old, mesh, world)
+        animate = (now) => {
+          const t = grow(now)
+          street.move(t)
+          rotate(t * 1250)
+          return t < 1
+        }
+      }
+    }
     overlay.replaceChildren()
-    labels = blocks.map(({ lots, district }) => {
-      const el = document.createElement('button')
-      el.className = 'label'
-      el.style.setProperty('--color', district.color)
-      const label = document.createElement('span')
-      label.textContent = district.name
-      el.append(label)
-      el.onclick = () => cb.district(district.id)
-      overlay.append(el)
-      return { el, pos: roof(lots[0]).add(new T.Vector3(0, lots[0].h > 4 ? 1.35 : 0.4, 0)) }
-    })
+    labels = blocks
+      .filter((b) => b.lots.length)
+      .map(({ lots, district }) => {
+        const el = document.createElement('button')
+        el.className = 'label'
+        el.style.setProperty('--color', district.color)
+        const label = document.createElement('span')
+        label.textContent = district.name
+        el.append(label)
+        el.onclick = () => cb.district(district.id)
+        overlay.append(el)
+        return { el, pos: roof(lots[0]).add(new T.Vector3(0, lots[0].h > 4 ? 1.35 : 0.4, 0)) }
+      })
     over = undefined
     cb.hover(undefined, 0, 0)
     select({ links: false })
@@ -231,7 +268,7 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
       else if (!active) color.multiplyScalar(0.065)
       mesh.setColorAt(i, color)
     })
-    mesh.instanceColor!.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     dirty = true
   }
   function select(next: Selection, move = false) {
@@ -390,6 +427,10 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
         hover()
       }
     } else controls.update(dt)
+    if (animate) {
+      dirty = true
+      if (!animate(now)) animate = undefined
+    }
     if (!dirty && (!updateArcs || reduce.matches)) return
     updateArcs?.(now)
     if (!walking) positionLabels()
