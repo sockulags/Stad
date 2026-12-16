@@ -1,0 +1,367 @@
+import * as T from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { layout, type Lot } from './layout.ts'
+import type { District } from './model.ts'
+import { towers } from './facade.ts'
+import { ground, streets } from './streets.ts'
+
+export type Selection = { file?: string; district?: number; links: boolean }
+type Callbacks = {
+  pick: (path?: string) => void
+  district: (id: number) => void
+  hover: (lot: Lot | undefined, x: number, y: number) => void
+}
+
+function dispose(group: T.Object3D) {
+  group.traverse((o) => {
+    if (o instanceof T.Mesh || o instanceof T.Line || o instanceof T.Points) {
+      o.geometry.dispose()
+      o.material.dispose()
+      if (o instanceof T.InstancedMesh) o.dispose()
+    }
+  })
+  group.clear()
+}
+
+function roof(l: Lot) {
+  return new T.Vector3(l.x, l.h + 0.24, l.z)
+}
+function connections(pairs: [Lot, Lot][], group: T.Group) {
+  const paths = pairs.map(([from, to]) => {
+    const a = roof(from),
+      b = roof(to),
+      peak = Math.max(a.y, b.y) + a.distanceTo(b) * 0.28 + 0.5
+    return new T.CubicBezierCurve3(
+      a,
+      new T.Vector3(a.x, peak, a.z),
+      new T.Vector3(b.x, peak, b.z),
+      b,
+    )
+  })
+  const verts: T.Vector3[] = []
+  for (const path of paths) {
+    const pts = path.getPoints(32)
+    for (let i = 1; i < pts.length; i++) verts.push(pts[i - 1], pts[i])
+  }
+  const lines = new T.LineSegments(
+    new T.BufferGeometry().setFromPoints(verts),
+    new T.LineBasicMaterial({
+      color: 0x79ffe2,
+      transparent: true,
+      opacity: paths.length > 40 ? 0.24 : 0.8,
+      depthWrite: false,
+    }),
+  )
+  group.add(lines)
+  const geometry = new T.BufferGeometry()
+  const position = new T.BufferAttribute(new Float32Array(paths.length * 3), 3)
+  geometry.setAttribute('position', position)
+  const points = new T.Points(
+    geometry,
+    new T.PointsMaterial({ color: 0xffffff, size: 3, sizeAttenuation: false }),
+  )
+  points.frustumCulled = false
+  group.add(points)
+  const v = new T.Vector3()
+  return (time: number) => {
+    paths.forEach((path, i) => {
+      path.getPoint((time * 0.00032 + i * 0.618) % 1, v)
+      position.setXYZ(i, v.x, v.y, v.z)
+    })
+    position.needsUpdate = true
+  }
+}
+
+export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb: Callbacks) {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true })
+  const scene = new T.Scene()
+  const world = new T.Group(),
+    arcs = new T.Group()
+  scene.add(world, arcs, new T.HemisphereLight(0xeeffff, 0x535f89, 1.58))
+  const sun = new T.DirectionalLight(0xfff6e5, 2.1)
+  sun.position.set(-4, 9, 4)
+  scene.add(sun)
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000)
+  const controls = new OrbitControls(camera, canvas)
+  controls.minPolarAngle = 0.12
+  controls.maxPolarAngle = Math.PI * 0.475
+  controls.enableDamping = true
+  controls.dampingFactor = 0.14
+  controls.zoomToCursor = true
+  const picker = new T.Raycaster()
+  let lots: Lot[] = [],
+    byPath = new Map<string, Lot>()
+  let mesh: ReturnType<typeof towers>
+  let state: Selection = { links: false }
+  let over: Lot | undefined
+  let labels: { el: HTMLButtonElement; pos: T.Vector3 }[] = []
+  let updateArcs: ReturnType<typeof connections> | undefined
+  let width = 1,
+    height = 1,
+    span = 1
+  let dirty = true,
+    frame = 0,
+    last = 0
+  let flight: { from: T.Vector3; to: T.Vector3; start: number; a: number; b: number } | undefined
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)')
+  const origin = new T.Vector3()
+  const north = new T.Vector3(0.69, 0.86, 1).normalize()
+  function reset() {
+    flight = undefined
+    controls.target.copy(origin)
+    camera.position
+      .copy(north)
+      .multiplyScalar(span * 2 + 30)
+      .add(origin)
+    camera.zoom = 1
+    camera.updateProjectionMatrix()
+    controls.update()
+    dirty = true
+  }
+  function resize() {
+    width = canvas.clientWidth
+    height = canvas.clientHeight
+    if (!width || !height || !lots.length) return
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75))
+    renderer.setSize(width, height, false)
+    const bounds = new T.Box3()
+    const basis = new T.Matrix4().lookAt(north, new T.Vector3(), camera.up).invert()
+    for (const l of lots) {
+      for (const y of [-0.6, l.h + 1.4])
+        for (const x of [-1.6, 1.6])
+          for (const z of [-1.6, 1.6]) {
+            bounds.expandByPoint(new T.Vector3(l.x + x, y, l.z + z).applyMatrix4(basis))
+          }
+    }
+    const size = bounds.getSize(new T.Vector3())
+    origin.copy(bounds.getCenter(new T.Vector3()).applyMatrix4(basis.invert()))
+    const aspect = width / height
+    span = Math.max(size.y / 0.8, size.x / (aspect * (width < 700 ? 0.98 : 0.81)))
+    camera.left = (-span * aspect) / 2
+    camera.right = (span * aspect) / 2
+    camera.top = span / 2
+    camera.bottom = -span / 2
+    controls.minZoom = 0.42
+    controls.maxZoom = Math.max(4, span / 4)
+    camera.updateProjectionMatrix()
+    dirty = true
+  }
+  function fit() {
+    resize()
+    reset()
+  }
+  function focus(to: T.Vector3, zoom: number) {
+    const b = T.MathUtils.clamp(zoom, 0.5, controls.maxZoom)
+    if (reduce.matches) {
+      camera.position.add(to.clone().sub(controls.target))
+      controls.target.copy(to)
+      camera.zoom = b
+      camera.updateProjectionMatrix()
+      dirty = true
+    } else
+      flight = { from: controls.target.clone(), to, start: performance.now(), a: camera.zoom, b }
+  }
+  function show(groups: District[]) {
+    dispose(world)
+    const blocks = layout(groups)
+    lots = blocks.flatMap((b) => b.lots)
+    byPath = new Map(lots.map((l) => [l.file.path, l]))
+    mesh = towers(lots)
+    fit()
+    world.add(mesh, streets(blocks), ground(span))
+    overlay.replaceChildren()
+    labels = blocks.map(({ lots, district }) => {
+      const el = document.createElement('button')
+      el.className = 'label'
+      el.style.setProperty('--color', district.color)
+      const label = document.createElement('span')
+      label.textContent = district.name
+      el.append(label)
+      el.onclick = () => cb.district(district.id)
+      overlay.append(el)
+      return { el, pos: roof(lots[0]).add(new T.Vector3(0, lots[0].h > 4 ? 1.35 : 0.4, 0)) }
+    })
+    over = undefined
+    cb.hover(undefined, 0, 0)
+    select({ links: false })
+  }
+  let related = new Set<string>()
+  function paint() {
+    lots.forEach((l, i) => {
+      const active = state.file
+        ? related.has(l.file.path)
+        : state.district === undefined || l.district.id === state.district
+      const color = new T.Color(l.district.color)
+      if (l.file.path === state.file || l === over)
+        color.lerp(new T.Color(0xffffff), 0.58).multiplyScalar(1.7)
+      else if (!active) color.multiplyScalar(0.065)
+      mesh.setColorAt(i, color)
+    })
+    mesh.instanceColor!.needsUpdate = true
+    dirty = true
+  }
+  function select(next: Selection, move = false) {
+    state = next
+    dispose(arcs)
+    updateArcs = undefined
+    related = new Set()
+    const pairs: [Lot, Lot][] = []
+    if (state.links || state.file) {
+      for (const a of lots)
+        for (const path of a.file.imports) {
+          const b = byPath.get(path)
+          if (!b) continue
+          if (state.file && a.file.path !== state.file && path !== state.file) continue
+          if (
+            state.district !== undefined &&
+            a.district.id !== state.district &&
+            b.district.id !== state.district
+          )
+            continue
+          pairs.push([a, b])
+          related.add(a.file.path)
+          related.add(path)
+        }
+      if (pairs.length) updateArcs = connections(pairs, arcs)
+    }
+    const selected = next.file && byPath.get(next.file)
+    if (selected) {
+      const l = selected
+      const outline = new T.LineSegments(
+        new T.EdgesGeometry(new T.BoxGeometry(l.w + 0.05, l.h + 0.05, l.w + 0.05)),
+        new T.LineBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.94,
+          depthTest: false,
+        }),
+      )
+      outline.position.set(l.x, l.h / 2, l.z)
+      outline.renderOrder = 5
+      arcs.add(outline)
+      if (move) focus(new T.Vector3(l.x, l.h / 2, l.z), Math.min(span / (l.h + 6), 3.7))
+    } else if (move && state.district !== undefined) {
+      const box = new T.Box3()
+      for (const l of lots)
+        if (l.district.id === state.district) {
+          box.expandByPoint(roof(l))
+          box.expandByPoint(new T.Vector3(l.x, 0, l.z))
+        }
+      focus(
+        box.getCenter(new T.Vector3()),
+        Math.max(
+          1,
+          Math.min(span, (span * width) / height) / (box.getSize(new T.Vector3()).length() + 3),
+        ),
+      )
+    } else if (move) focus(origin.clone(), 1)
+    paint()
+    return pairs.length
+  }
+  function pick(e: PointerEvent) {
+    if (!mesh) return
+    const box = canvas.getBoundingClientRect()
+    picker.setFromCamera(
+      new T.Vector2(((e.clientX - box.x) / width) * 2 - 1, 1 - ((e.clientY - box.y) / height) * 2),
+      camera,
+    )
+    const id = picker.intersectObject(mesh, false)[0]?.instanceId
+    return id === undefined ? undefined : lots[id]
+  }
+  let down: PointerEvent | undefined
+  function hover(e?: PointerEvent) {
+    const l = e && !e.buttons && e.pointerType !== 'touch' ? pick(e) : undefined
+    cb.hover(l, e?.clientX ?? 0, e?.clientY ?? 0)
+    if (l !== over) {
+      over = l
+      canvas.style.cursor = l ? 'pointer' : 'grab'
+      paint()
+    }
+  }
+  canvas.onpointermove = hover
+  canvas.onpointerleave = () => hover()
+  canvas.onpointerdown = (e) => {
+    down = e
+    hover()
+  }
+  canvas.onpointerup = (e) => {
+    if (
+      down &&
+      !e.button &&
+      down.pointerId === e.pointerId &&
+      Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 5
+    )
+      cb.pick(pick(e)?.file.path)
+    down = undefined
+  }
+  controls.addEventListener('change', () => (dirty = true))
+  controls.addEventListener('start', () => {
+    flight = undefined
+    hover()
+  })
+  function positionLabels() {
+    const occupied: { x: number; y: number }[] = []
+    for (const { el, pos } of labels) {
+      const p = pos.clone().project(camera)
+      const x = ((p.x + 1) * width) / 2,
+        y = ((1 - p.y) * height) / 2
+      el.hidden =
+        !!state.file ||
+        state.links ||
+        state.district !== undefined ||
+        width < 700 ||
+        x < 65 ||
+        x > width - 65 ||
+        y < 110 ||
+        y > height - 55 ||
+        occupied.some((a) => Math.abs(a.x - x) < 135 && Math.abs(a.y - y) < 50)
+      if (!el.hidden) {
+        el.style.left = x + 'px'
+        el.style.top = y + 'px'
+        occupied.push({ x, y })
+      }
+    }
+  }
+  function render(now: number) {
+    frame = requestAnimationFrame(render)
+    const dt = Math.min(0.1, (now - last) / 1000)
+    last = now
+    if (flight) {
+      const t = T.MathUtils.smoothstep(now - flight.start, 0, 600)
+      const target = flight.from.clone().lerp(flight.to, t)
+      camera.position.add(target.clone().sub(controls.target))
+      controls.target.copy(target)
+      camera.zoom = T.MathUtils.lerp(flight.a, flight.b, t)
+      camera.updateProjectionMatrix()
+      dirty = true
+      if (t === 1) flight = undefined
+    }
+    controls.update(dt)
+    if (!dirty && (!updateArcs || reduce.matches)) return
+    updateArcs?.(now)
+    positionLabels()
+    renderer.render(scene, camera)
+    dirty = false
+  }
+  const observer = new ResizeObserver(resize)
+  observer.observe(canvas)
+  frame = requestAnimationFrame(render)
+  return {
+    show,
+    select,
+    reset,
+    zoom: (n: number) => focus(controls.target.clone(), camera.zoom * n),
+    rotate: (on: boolean) => {
+      controls.autoRotate = on
+      controls.autoRotateSpeed = 0.65
+    },
+    destroy: () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      controls.dispose()
+      dispose(arcs)
+      dispose(world)
+      renderer.dispose()
+    },
+  }
+}

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="sv">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#090e18" />
+    <link rel="icon" href="/stad.svg" />
+    <title>Stad – din kodbas i 3D</title>
+  </head>
+  <body>
+    <header>
+      <div class="brand"><img src="/stad.svg" alt="" width="34" />Stad</div>
+      <div class="project">
+        <i data-icon="FolderGit2"></i><strong id="projectName">three.js</strong
+        ><span id="demoTag">Demo</span>
+      </div>
+      <div class="spacer"></div>
+      <button id="search" aria-label="Sök efter fil">
+        <i data-icon="Search"></i><span>Sök fil…</span><kbd>/</kbd>
+      </button>
+      <button id="help" class="square" title="Så fungerar Stad" aria-label="Så fungerar Stad">
+        <i data-icon="CircleHelp"></i>
+      </button>
+      <button id="open" class="primary">
+        <i data-icon="FolderOpen"></i>Öppna<span> mapp</span>
+      </button>
+      <input id="folder" type="file" webkitdirectory multiple hidden />
+    </header>
+    <main>
+      <canvas
+        id="city"
+        aria-label="Tredimensionell stad. Använd Sök fil för att inspektera byggnader med tangentbordet."
+      ></canvas>
+      <div id="overlay"></div>
+      <div id="stats">
+        <span><i data-icon="Building2"></i><b id="count"></b> filer</span>
+        <span><i data-icon="CodeXml"></i><b id="lines"></b> rader</span>
+        <span><i data-icon="GitFork"></i><b id="edges"></b> beroenden</span>
+      </div>
+      <aside id="legend" class="panel">
+        <button id="toggle" aria-expanded="true">
+          <i data-icon="Layers"></i>Stadsdelar<i data-icon="ChevronDown"></i>
+        </button>
+        <div id="groups"></div>
+      </aside>
+      <div id="modes" class="panel">
+        <button id="buildings" aria-pressed="true"><i data-icon="Building2"></i>Byggnader</button>
+        <button id="links" aria-pressed="false"><i data-icon="Network"></i>Beroenden</button>
+      </div>
+      <div id="tools">
+        <button
+          id="spin"
+          class="panel square"
+          aria-pressed="false"
+          title="Automatisk rotation"
+          aria-label="Automatisk rotation"
+        >
+          <i data-icon="Rotate3D"></i>
+        </button>
+        <div class="panel">
+          <button id="plus" class="square" title="Zooma in" aria-label="Zooma in">
+            <i data-icon="Plus"></i>
+          </button>
+          <button id="minus" class="square" title="Zooma ut" aria-label="Zooma ut">
+            <i data-icon="Minus"></i>
+          </button>
+          <button id="reset" class="square" title="Återställ vyn" aria-label="Återställ vyn">
+            <i data-icon="Scan"></i>
+          </button>
+        </div>
+      </div>
+      <aside id="detail" class="panel" hidden></aside>
+      <div id="tooltip" class="panel" hidden></div>
+      <div id="status" role="status" class="panel">Bygger staden…</div>
+    </main>
+    <dialog id="finder">
+      <div class="row">
+        <i data-icon="Search"></i
+        ><input
+          id="query"
+          placeholder="Sök fil eller mapp…"
+          aria-label="Sök fil eller mapp"
+          autocomplete="off"
+          autofocus
+        /><button class="close square" aria-label="Stäng"><i data-icon="X"></i></button>
+      </div>
+      <div id="results"></div>
+    </dialog>
+    <dialog id="guide">
+      <div class="row">
+        <h2>Så läser du staden</h2>
+        <button class="close square" aria-label="Stäng"><i data-icon="X"></i></button>
+      </div>
+      <p>
+        Varje hus är en fil. Fler rader ger högre hus och fler funktioner ger oftast bredare hus.
+        Färgen visar stadsdel. Fönster, tak och parker är dekoration.
+      </p>
+      <p>
+        Dra för att rotera, skrolla för att zooma och dra med höger musknapp för att panorera. På en
+        pekskärm använder du två fingrar för att zooma och panorera.
+      </p>
+      <p>
+        Klicka på ett hus eller sök med <kbd>/</kbd>. I vyn Beroenden går ljuspunkterna från en fil
+        till de filer den importerar. Bara relativa importer inom urvalet visas.
+        <kbd>Esc</kbd> rensar markeringen.
+      </p>
+      <p>
+        Öppna en mapp med JavaScript eller TypeScript. Analysen sker i din webbläsare. Filinnehållet
+        skickas ingenstans. Högst 800 filer på upp till 512 KiB vardera analyseras.
+      </p>
+      <p>Demostaden visar sex moduler från Three.js.</p>
+      <button id="demo" class="primary"><i data-icon="RotateCcw"></i>Visa demostaden</button>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

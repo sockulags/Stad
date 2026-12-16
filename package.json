@@ -1,0 +1,32 @@
+{
+  "name": "stad",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Din kodbas som en levande 3D-stad",
+  "type": "module",
+  "scripts": {
+    "demo": "node scripts/demo.ts",
+    "dev": "npm run demo && vite",
+    "build": "npm run demo && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "@babel/parser": "^7.29.20",
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "lucide": "^1.93.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@babel/types": "^7.29.20",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  }
+}

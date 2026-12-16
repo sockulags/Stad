@@ -1,0 +1,6 @@
+node_modules/
+dist/
+public/demo.json
+.env*
+*.log
+.DS_Store

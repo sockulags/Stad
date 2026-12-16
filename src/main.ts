@@ -1,0 +1,319 @@
+import './style.css'
+import {
+  createElement,
+  Search,
+  FolderOpen,
+  CircleHelp,
+  FolderGit2,
+  Building2,
+  CodeXml,
+  GitFork,
+  Network,
+  Layers,
+  ChevronDown,
+  Rotate3D,
+  Plus,
+  Minus,
+  Scan,
+  X,
+  RotateCcw,
+} from 'lucide'
+import { districts, excluded, supported, type City, type District, type Building } from './model.ts'
+import { createScene, type Selection } from './scene.ts'
+
+const icons = {
+  Search,
+  FolderOpen,
+  CircleHelp,
+  FolderGit2,
+  Building2,
+  CodeXml,
+  GitFork,
+  Network,
+  Layers,
+  ChevronDown,
+  Rotate3D,
+  Plus,
+  Minus,
+  Scan,
+  X,
+  RotateCcw,
+}
+for (const el of document.querySelectorAll<HTMLElement>('[data-icon]')) {
+  el.replaceWith(
+    createElement(icons[el.dataset.icon as keyof typeof icons], {
+      width: 18,
+      height: 18,
+      'stroke-width': 1.8,
+      'aria-hidden': 'true',
+    }),
+  )
+}
+const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = '') {
+  const element = document.createElement(tag)
+  element.textContent = text
+  element.className = cls
+  return element
+}
+const fmt = (n: number) => n.toLocaleString('sv-SE')
+const folder = get<HTMLInputElement>('folder'),
+  finder = get<HTMLDialogElement>('finder'),
+  guide = get<HTMLDialogElement>('guide'),
+  query = get<HTMLInputElement>('query')
+const tip = get('tooltip'),
+  detail = get('detail'),
+  status = get('status')
+let groups: District[] = []
+let data: City
+let files = new Map<string, Building>()
+let colors = new Map<string, string>()
+let selection: Selection = { links: false }
+let busy = false
+let scene: ReturnType<typeof createScene> | undefined
+let timer: number
+function notify(msg: string, ms = 4500) {
+  clearTimeout(timer)
+  status.textContent = msg
+  status.hidden = !msg
+  if (ms) timer = window.setTimeout(() => (status.hidden = true), ms)
+}
+try {
+  scene = createScene(get('city'), get('overlay'), {
+    pick: (path) => select({ file: path, links: selection.links }),
+    district: chooseGroup,
+    hover(l, x, y) {
+      tip.hidden = !l
+      if (!l) return
+      tip.textContent = l.file.path.split('/').pop() + ' · ' + fmt(l.file.lines) + ' rader'
+      tip.style.left = Math.max(4, Math.min(x + 15, innerWidth - tip.offsetWidth - 6)) + 'px'
+      tip.style.top = Math.max(8, y - tip.offsetHeight - 12) + 'px'
+    },
+  })
+} catch {
+  get('city').hidden = true
+  get('tools').hidden = true
+  get('modes').hidden = true
+}
+function dot(color: string) {
+  const marker = el('span', '', 'dot')
+  marker.style.setProperty('--color', color)
+  return marker
+}
+function fileButton(f: Building, full = false) {
+  const btn = el('button')
+  btn.className = 'file'
+  btn.title = f.path
+  btn.append(
+    dot(colors.get(f.path)!),
+    el('span', full ? f.path : f.path.split('/').pop(), 'path'),
+    el('small', fmt(f.lines)),
+  )
+  btn.onclick = () => {
+    finder.close()
+    select({ file: f.path, links: selection.links }, true)
+  }
+  return btn
+}
+function inspect(file: Building) {
+  const row = el('div', '', 'row')
+  const close = el('button', '', 'square close')
+  close.setAttribute('aria-label', 'Stäng')
+  close.append(createElement(X, { width: 18, height: 18 }))
+  close.onclick = () => select({ links: selection.links }, true)
+  row.append(dot(colors.get(file.path)!), el('h2', file.path.split('/').pop()), close)
+  detail.replaceChildren(row, el('p', file.path))
+  const metrics = el('div', '', 'metrics')
+  const consumers = data.files.filter((f) => f.imports.includes(file.path))
+  const metric = (n: number | null, title: string) => {
+    const m = el('div')
+    m.append(el('b', n === null ? '–' : fmt(n)), title)
+    metrics.append(m)
+  }
+  metric(file.lines, 'Rader')
+  metric(file.functions, 'Funktioner')
+  metric(file.imports.length, 'Importer')
+  detail.append(metrics)
+  if (file.functions === null)
+    detail.append(el('p', 'Kunde bara läsa antalet rader i den här filen.'))
+  for (const [name, list] of [
+    ['Importerar', file.imports.map((p) => files.get(p)!)],
+    ['Importeras av', consumers],
+  ] as const) {
+    detail.append(el('h3', name + ' (' + list.length + ')'))
+    for (const f of list) detail.append(fileButton(f))
+  }
+  detail.scrollTop = 0
+}
+function select(next: Selection, move = false) {
+  if (!data) return
+  selection = next
+  tip.hidden = true
+  const file = next.file && files.get(next.file)
+  detail.hidden = !file
+  if (file) inspect(file)
+  const active = next.links || !!file
+  get('buildings').setAttribute('aria-pressed', String(!active))
+  get('links').setAttribute('aria-pressed', String(active))
+  for (const [i, btn] of [...get('groups').children].entries())
+    btn.setAttribute('aria-pressed', String(i === next.district))
+  const count = scene?.select(next, move)
+  if (count === 0 && next.links && !file) notify('Inga lokala beroenden hittades i urvalet.')
+}
+function chooseGroup(id: number) {
+  select({ district: id === selection.district ? undefined : id, links: selection.links }, true)
+  if (matchMedia('(max-width:850px)').matches) collapse(true)
+}
+function collapse(hide: boolean) {
+  get('groups').hidden = hide
+  get('toggle').setAttribute('aria-expanded', String(!hide))
+}
+const compact = matchMedia('(max-width:850px), (max-height:600px)')
+compact.addEventListener('change', () => collapse(compact.matches))
+function show(city: City) {
+  if (!city.files.length) {
+    notify('Hittade inga läsbara JS- eller TS-filer.')
+    return
+  }
+  data = city
+  groups = districts(data.files)
+  files = new Map(city.files.map((f) => [f.path, f]))
+  colors = new Map(groups.flatMap((g) => g.items.map((f) => [f.path, g.color] as const)))
+  get('projectName').textContent = city.name
+  get('demoTag').hidden = !city.demo
+  get('count').textContent = fmt(city.files.length)
+  get('lines').textContent = fmt(city.files.reduce((n, f) => n + f.lines, 0))
+  get('edges').textContent = fmt(city.files.reduce((n, f) => n + f.imports.length, 0))
+  get('groups').replaceChildren(
+    ...groups.map((d) => {
+      const btn = el('button')
+      btn.append(dot(d.color), el('span', d.name, 'path'), el('small', String(d.items.length)))
+      btn.onclick = () => chooseGroup(d.id)
+      btn.title = d.name
+      return btn
+    }),
+  )
+  collapse(compact.matches)
+  scene?.show(groups)
+  select({ links: false })
+  const partial = city.files.filter((f) => f.functions === null).length
+  const messages = []
+  if (city.skipped)
+    messages.push(city.skipped + ' filer hoppades över på grund av gränser eller läsfel.')
+  if (partial) messages.push(partial + ' filer kunde bara analyseras delvis.')
+  if (!scene) messages.push('WebGL 2 saknas. Använd sökningen för att läsa filstatistik.')
+  notify(messages.join(' '), scene ? 7000 : 0)
+}
+async function loadDemo() {
+  if (busy) return
+  busy = true
+  try {
+    show(await (await fetch(import.meta.env.BASE_URL + 'demo.json')).json())
+  } catch (error) {
+    console.error(error)
+    notify('Kunde inte visa demostaden. Öppna en lokal mapp.', 0)
+  } finally {
+    busy = false
+  }
+}
+function openFolder(list: FileList) {
+  if (busy || !list.length) return
+  const name = list[0].webkitRelativePath.split('/')[0]
+  const inputs = [...list]
+    .map((f) => [f.webkitRelativePath.slice(name.length + 1), f] as [string, File])
+    .filter(([p]) => supported.test(p) && !excluded.test(p))
+    .sort(([a], [b]) => a.localeCompare(b, 'en'))
+  const entries = inputs.filter(([, f]) => f.size <= 512 * 1024).slice(0, 800)
+  if (!entries.length) {
+    notify('Ingen JS- eller TS-fil under 512 KiB hittades.')
+    return
+  }
+  busy = true
+  notify('Analyserar ' + entries.length + ' filer lokalt…', 0)
+  const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+  worker.onmessage = ({ data }) => {
+    busy = false
+    worker.terminate()
+    show(data)
+  }
+  worker.onerror = () => {
+    busy = false
+    worker.terminate()
+    notify('Analysen avbröts. Prova en mindre mapp.')
+  }
+  worker.postMessage({ name, entries, skipped: inputs.length - entries.length })
+}
+function results() {
+  const q = query.value.toLowerCase().trim()
+  const list = (data?.files ?? [])
+    .filter((f) => f.path.toLowerCase().includes(q))
+    .sort((a, b) => b.lines - a.lines)
+  get('results').replaceChildren(...list.map((f) => fileButton(f, true)))
+  if (!list.length) get('results').append(el('p', 'Inga matchande filer.'))
+  get('results').scrollTop = 0
+}
+get('search').onclick = () => {
+  query.value = ''
+  results()
+  finder.showModal()
+  query.focus()
+}
+query.oninput = results
+query.onkeydown = (e) => {
+  const first = get('results').querySelector('button')
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    first?.click()
+  }
+  if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    first?.focus()
+  }
+}
+get('open').onclick = () => {
+  if (!busy) folder.click()
+}
+folder.onchange = () => {
+  if (folder.files) openFolder(folder.files)
+  folder.value = ''
+}
+get('help').onclick = () => guide.showModal()
+get('demo').onclick = () => {
+  guide.close()
+  loadDemo()
+}
+for (const dialog of [guide, finder]) {
+  dialog.querySelector<HTMLButtonElement>('.close')!.onclick = () => dialog.close()
+  dialog.onclick = (e) => {
+    const r = dialog.getBoundingClientRect()
+    if (
+      e.target === dialog &&
+      (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+    )
+      dialog.close()
+  }
+}
+get('toggle').onclick = () => collapse(!get('groups').hidden)
+get('buildings').onclick = () => select({ district: selection.district, links: false })
+get('links').onclick = () => select({ district: selection.district, links: true })
+get('plus').onclick = () => scene?.zoom(1.33)
+get('minus').onclick = () => scene?.zoom(0.75)
+function spin(enabled: boolean) {
+  get('spin').setAttribute('aria-pressed', String(enabled))
+  scene?.rotate(enabled)
+}
+get('spin').onclick = () => spin(get('spin').getAttribute('aria-pressed') !== 'true')
+get('reset').onclick = () => {
+  spin(false)
+  select({ links: false })
+  scene?.reset()
+}
+document.addEventListener('keydown', (e) => {
+  if (guide.open || finder.open) return
+  if (e.key === '/' || ((e.metaKey || e.ctrlKey) && e.key === 'k')) {
+    e.preventDefault()
+    get('search').click()
+  }
+  if (e.key === 'Escape') select({ links: false }, true)
+})
+loadDemo()
