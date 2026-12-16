@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { volume, radius, pack, skyline, fmtLines } from './scale.ts'
 import { hash } from './layout.ts'
 import { language } from './languages.ts'
 import type { City } from './model.ts'
@@ -21,22 +22,6 @@ export const days = (city: City) =>
 export function shared(a: City, b: City) {
   const packages = new Set(b.dependencies)
   return a.dependencies?.filter((p) => packages.has(p)) ?? []
-}
-const locations = (n: number) => {
-  const result = [new T.Vector3()]
-  for (let ring = 1; result.length < n; ring++) {
-    for (let j = 0; j < 6; j++) {
-      const v = (i: number) =>
-        new T.Vector3(Math.cos((i * Math.PI) / 3 + 0.21), 0, Math.sin((i * Math.PI) / 3 + 0.21))
-      for (let i = 0; i < ring; i++)
-        result.push(
-          v(j)
-            .lerp(v(j + 1), i / ring)
-            .multiplyScalar(ring * 10.8),
-        )
-    }
-  }
-  return result.slice(0, n)
 }
 function sea() {
   return new T.Mesh(
@@ -63,7 +48,7 @@ function sea() {
     vec3 day=mix(vec3(.006,.069,.17),vec3(.026,.60,.69),f);
     vec3 dusk=mix(vec3(.001,.006,.035),vec3(.024,.115,.26),f);
     vec3 col=mix(day,dusk,night);
-    col+=vec3(.72,.98,1.)*smoothstep(.72,.93,b*.63+c*.37)*(.65-.38*night);
+    col+=vec3(.72,.98,1.)*smoothstep(.72,.93,b*.63+c*.37)*(.65-.38*night)*clamp(.05/fwidth(q.y),.12,1.);
     gl_FragColor=vec4(col,1.);
     #include <colorspace_fragment>
   }`,
@@ -75,6 +60,7 @@ export function chart(
   box: HTMLElement,
   cities: City[],
   pick: (i: number) => void,
+  footprints = cities.map((c) => volume(c).total),
 ) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true })
   const scene = new T.Scene()
@@ -93,7 +79,13 @@ export function chart(
   const sun = new T.DirectionalLight(0xffefcb, 2.25)
   sun.position.set(-6, 10, 5)
   scene.add(water, sun, sky)
-  const spots = locations(cities.length)
+  const sizes = cities.map((c) => volume(c).total)
+  const radii = sizes.map(radius)
+  const coast = pack(footprints.map(radius))
+  const largest = Math.max(1, ...coast.map((p) => p.r))
+  const extent = Math.max(1, ...coast.map((p) => Math.hypot(p.x, p.z) + p.r))
+  const spots = coast.map((p) => new T.Vector3(p.x, 0, p.z))
+  const order = sizes.map((_, i) => i).sort((a, b) => sizes[b] - sizes[a])
   const cube = new T.BoxGeometry(),
     shore = new T.CylinderGeometry(0.47, 0.5, 1, 10),
     pine = new T.ConeGeometry(0.5, 1, 6),
@@ -124,51 +116,68 @@ export function chart(
   }
   const links: { i: number; j: number; v: T.Vector3 }[] = []
   const pins: HTMLButtonElement[] = []
-  const radii: number[] = []
+
   const nightLights = new T.MeshBasicMaterial({ color: 0x888888 })
   for (const [i, city] of cities.entries()) {
     const { x, z } = spots[i]
     let seed = hash(city.name)
     const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
     const age = days(city)
-    const r = (radii[i] = city.files.length
-      ? 3 + Math.min(1.25, Math.log2(city.files.length + 1) * 0.14)
-      : 2.25)
+    const r = radii[i]
+    const scale = Math.min(1, r / 3)
+    const rim = Math.min(0.64, r * 0.21)
     const color = tone(city)
     const style = city.primary || language(city.files[0]?.path ?? '')
-    const step = r * 0.275
-    part(shore, x, 0.012, z, 2 * r + 0.95, 0.02, 2 * r + 0.95, 0x50cdd2)
-    part(shore, x, 0.049, z, 2 * r + 0.47, 0.08, 2 * r + 0.47, 0x9bebdf)
+
+    part(shore, x, 0.012, z, 2 * r + 0.95 * scale, 0.02, 2 * r + 0.95 * scale, 0x50cdd2)
+    part(shore, x, 0.049, z, 2 * r + 0.47 * scale, 0.08, 2 * r + 0.47 * scale, 0x9bebdf)
     part(shore, x, 0.19, z, 2 * r, 0.34, 2 * r, 0xf6d099)
-    part(shore, x, 0.38, z, 2 * r - 0.43, 0.32, 2 * r - 0.43, 0x997264)
+    part(shore, x, 0.38, z, 2 * r - rim * 0.67, 0.32, 2 * r - rim * 0.67, 0x997264)
     part(
       shore,
       x,
       0.58,
       z,
-      2 * r - 0.64,
+      2 * r - rim,
       0.13,
-      2 * r - 0.64,
+      2 * r - rim,
       age !== undefined && age > 180 ? 0x399a69 : 0x8bc785,
     )
     if (city.files.length) {
       part(shore, x, 0.67, z, 1.48 * r, 0.09, 1.48 * r, 0x54607b)
-      const sorted = [...city.files].sort((a, b) => b.lines - a.lines)
-      const lots = Array.from({ length: 25 }, (_, j) => [(j % 5) - 2, Math.floor(j / 5) - 2])
-        .filter(([a, b]) => Math.hypot(a, b) < 2.6)
-        .sort(([a, b], [c, d]) => Math.hypot(a, b) - Math.hypot(c, d))
-      lots.slice(0, sorted.length).forEach(([a, b], k) => {
-        const u = x + a * step,
-          v = z + b * step
+      skyline(city.files, r).forEach(({ x: dx, z: dz, step, distance, lines, tests, files }, k) => {
+        const u = x + dx,
+          v = z + dz
+        const rise = Math.min(4.3, Math.sqrt(lines / files) * 0.148)
+        const testBlock = tests > 0 && tests >= lines * 0.5
+        const tower = distance < 0.32 || rnd() > 0.89
         const height =
-          0.4 +
-          Math.min(3.6, Math.sqrt(sorted[k].lines) * 0.125) *
-            (0.98 - 0.175 * Math.hypot(a, b)) *
-            (style === 'Python' ? 0.46 : style === 'Rust' ? 0.72 : k === 0 ? 1.32 : 0.98)
-        const s = (0.55 + rnd() * 0.23) * step
-        const hue = new T.Color(color).lerp(new T.Color(0xfaf5e9), rnd() * 0.6)
-        const concrete = rnd() > 0.58
+          (0.27 + rise * (1 - distance * 0.64)) *
+          (0.61 + 0.56 * rnd()) *
+          Math.min(5.9, 0.54 + r * 0.18) *
+          (tower ? 1.31 : 0.87) *
+          (style === 'Python' ? 0.56 : style === 'Rust' ? 0.8 : k === 0 ? 1.26 : 1)
+        const s = (0.56 + rnd() * 0.23) * step
+        const hue = new T.Color(testBlock ? '#ffad42' : color).lerp(
+          new T.Color(0xfaf5e9),
+          rnd() * 0.45,
+        )
+        const concrete = !tower && !testBlock && rnd() > 0.58
         part(cube, u, 0.745, v, step * 0.89, 0.08, step * 0.89, 0xb4bfbe)
+        if (r > 7 && k % 17 === 2) {
+          part(cube, u, 0.81, v, step * 0.86, 0.09, step * 0.86, 0x65af72)
+          for (const d of [-1, 1])
+            part(
+              pine,
+              u + d * step * 0.2,
+              0.87 + step * 0.38,
+              v,
+              0.4 * step,
+              0.87 * step,
+              0.45 * step,
+              0x1b826d,
+            )
+        }
         if (style === 'SQL') {
           part(tank, u, 0.78 + height * 0.5, v, s, height, s, 0xdfd7c6)
           for (const d of [0.12, 0.48, 0.86])
@@ -186,15 +195,15 @@ export function chart(
           s,
           style === 'Rust' ? 0xb76844 : concrete ? 0xf9e7ca : 0x334669,
         )
-        const floors = Math.floor(height / 0.26)
+        const floors = Math.min(18, Math.floor(height / 0.26))
         for (let f = 1; f <= floors; f++) {
           part(
             rnd() > 0.82 ? lights : cube,
             u,
-            0.76 + f * 0.245,
+            0.76 + (f * height) / (floors + 0.3),
             v,
             s + 0.034,
-            concrete ? 0.08 : 0.155,
+            (concrete ? 0.08 : 0.155) * Math.max(1, height / 4.2),
             s + 0.034,
             concrete ? 0x517596 : hue,
           )
@@ -211,48 +220,74 @@ export function chart(
           }
           part(cube, u, 0.91 + height, v, s * 0.7, 0.19, s * 0.7, 0x5b86b5)
         } else part(cube, u, 0.93 + height, v, s * 0.55, 0.15, s * 0.55, 0x7490a7)
-        if (k === 0) {
+        if (tower && height > 4.5) {
+          part(cube, u, 1 + height + s * 0.33, v, s * 0.66, s * 0.67, s * 0.66, hue)
+          part(cube, u, 1 + height + s * 0.73, v, s * 0.47, s * 0.15, s * 0.47, 0x29496c)
+          part(lights, u, 1 + height + s * 0.84, v, s * 0.47, 0.06, s * 0.47, hue)
+        }
+        if (k === 0 && r > 1.6) {
           part(cube, u, 1.46 + height, v, 0.047, 1, 0.047, 0xe7fbff)
           part(lights, u, 1.96 + height, v, 0.105, 0.105, 0.105, 0xff7857)
         }
       })
-      part(cube, x, 0.41, z + r - 0.26, 0.81, 0.19, 2.15, 0x9a6a4e)
+      part(cube, x, 0.41, z + r - 0.26 * scale, 0.81 * scale, 0.19, 2.15 * scale, 0x9a6a4e)
       for (let j = 0; j < 9; j++)
-        part(cube, x, 0.525, z + r - 1.22 + j * 0.23, 0.84, 0.05, 0.19, 0xe3aa74)
+        part(
+          cube,
+          x,
+          0.525,
+          z + r + (-1.22 + j * 0.23) * scale,
+          0.84 * scale,
+          0.05,
+          0.19 * scale,
+          0xe3aa74,
+        )
     }
-    for (let k = 0; k < ((age ?? 0) > 180 ? 44 : 17); k++) {
+    for (let k = 0; k < Math.min(170, r * ((age ?? 0) > 180 ? 11 : 4.3)); k++) {
       const a = rnd() * Math.PI * 2,
-        l = city.files.length ? r * (0.7 + rnd() * 0.1) : r * 0.64 * rnd()
+        l = city.files.length ? r * (0.7 + rnd() * 0.17) : r * 0.64 * rnd()
       const u = x + Math.sin(a) * l,
         v = z + Math.cos(a) * l
       if (Math.abs(x - u) < 0.5 && v > z) continue
-      const h = 0.37 + 0.78 * rnd()
+      const h = (0.37 + 0.78 * rnd()) * Math.min(3.2, 0.48 + r / 6)
       part(cube, u, 0.8, v, 0.09, 0.39, 0.09, 0x76484a)
       part(pine, u, 0.82 + h * 0.49, v, h * 0.54, h, h * 0.54, rnd() > 0.55 ? 0x127465 : 0x225251)
       part(pine, u, 0.97 + h * 0.53, v, h * 0.4, h * 0.75, h * 0.4, 0x44ad80)
     }
-    if ((age ?? Infinity) < 14 && city.files.length) {
-      const u = x - step * 1.72,
-        v = z + step * 1.38
-      for (const d of [-0.09, 0.09]) part(cube, u + d, 2.72, v, 0.062, 4.1, 0.14, 0xffa725)
-      part(cube, u + 0.68, 4.64, v, 3.2, 0.19, 0.2, 0xffb335)
-      part(cube, u - 0.65, 4.42, v, 0.46, 0.28, 0.29, 0x364365)
-      part(cube, u + 1.93, 4.03, v, 0.035, 1.24, 0.035, 0x263953)
-      part(cube, u + 1.93, 3.37, v, 0.31, 0.22, 0.33, 0xff9527)
+    if ((age ?? Infinity) < 14 && city.files.length && r > 1.65) {
+      const u = x - r * 0.57,
+        v = z + r * 0.4,
+        h = Math.min(14, 1.3 + r * 0.78)
+      for (const d of [-0.09, 0.09]) part(cube, u + d, 0.45 + h / 2, v, 0.062, h, 0.14, 0xffa725)
+      part(cube, u + 0.68, h + 0.4, v, 3.2, 0.19, 0.2, 0xffb335)
+      part(cube, u - 0.65, h + 0.18, v, 0.46, 0.28, 0.29, 0x364365)
+      part(cube, u + 1.93, h - 0.21, v, 0.035, 1.24, 0.035, 0x263953)
+      part(cube, u + 1.93, h - 0.87, v, 0.31, 0.22, 0.33, 0xff9527)
     }
     const pin = document.createElement('button')
     pin.className = 'pin'
     pin.style.setProperty('--tone', color)
-    pin.textContent = city.name
+    const name = document.createElement('span'),
+      count = document.createElement('small')
+    name.textContent = city.name
+    count.textContent = city.files.length
+      ? (city.skipped ? '≥ ' : '') + fmtLines(sizes[i])
+      : 'Inga källfiler'
+    pin.title = city.name + ' · ' + count.textContent
+    pin.append(name, count)
     pin.onclick = () => pick(i)
     box.append(pin)
     pins.push(pin)
     for (let j = 0; j < i; j++) {
       const v = spots[j].clone().sub(spots[i])
-      if (v.length() > 11 || !shared(city, cities[j]).length) continue
-      const mid = spots[i].clone().lerp(spots[j], 0.5)
+      const gap = v.length() - radii[j] - r
+      if (gap > 5.5 || !shared(city, cities[j]).length) continue
+      const mid = spots[i]
+        .clone()
+        .lerp(spots[j], (0.83 * r + 0.17 * radii[j] + gap / 2) / v.length())
+      if (spots.some((p, l) => l !== i && l !== j && p.distanceTo(mid) < radii[l] + 0.65)) continue
       const angle = Math.atan2(-v.z, v.x)
-      const width = v.length() - radii[j] - r + 1.8
+      const width = gap + 0.28 + 0.34 * (r + radii[j])
       part(cube, mid.x, 0.67, mid.z, width, 0.15, 0.46, 0x687d8b, angle)
       part(lights, mid.x, 0.76, mid.z, width, 0.03, 0.065, 0xffe6a5, angle)
       for (const side of [-0.29, 0.29]) {
@@ -265,7 +300,7 @@ export function chart(
   const mist = new T.Group()
   for (let n = 0; n < 12; n++) {
     const a = n * 2.4,
-      r = 22 + n * 1.36
+      r = Math.max(19, largest * 1.6) + n * 1.36
     for (let j = 0; j < 4; j++)
       part(
         cloud,
@@ -334,7 +369,16 @@ export function chart(
     height = canvas.clientHeight
     const aspect = width / height
     if (!aspect) return
-    span = Math.max(29, Math.min(41, 35 / aspect))
+    const single = cities.length === 1
+    const base = single
+      ? Math.max(15, largest * 3.1)
+      : Math.max(25, Math.min(extent * 1.94, largest * 4.6 + 7))
+    span = Math.max(
+      base,
+      (single ? base : Math.min(base, Math.max(18, largest * 3.15 + 4))) / aspect,
+    )
+    controls.minZoom = Math.min(0.27, (span * Math.min(1, aspect)) / (2.65 * extent))
+    controls.maxZoom = Math.max(6, (span * Math.min(1, aspect)) / 4.5)
     renderer.setPixelRatio(Math.min(1.6, devicePixelRatio))
     renderer.setSize(width, height, false)
     camera.left = (-span * aspect) / 2
@@ -346,7 +390,7 @@ export function chart(
   const observer = new ResizeObserver(resize)
   observer.observe(canvas)
   resize()
-  camera.position.set(33, 62, 70)
+  camera.position.set(33, 64, 70).normalize().multiplyScalar(750)
   controls.target.set(0, 0.8, 0)
   controls.update()
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
@@ -355,12 +399,19 @@ export function chart(
   function focus(index: number) {
     selected = index
     pins.forEach((p, i) => p.classList.toggle('picked', i === index))
-    const to = index < 0 ? new T.Vector3(0, 0.8, 0) : spots[index].clone().setY(0.15)
+    const to =
+      index < 0 ? new T.Vector3(0, 0.8, 0) : spots[index].clone().setY(0.5 - coast[index].r * 0.18)
     fly = {
       from: controls.target.clone(),
       to,
       a: camera.zoom,
-      b: index < 0 ? 1 : Math.min(span / 15, (span * width) / height / 11),
+      b:
+        index < 0
+          ? 1
+          : Math.min(
+              span / Math.max(10, 4.25 * coast[index].r + 1.6),
+              (span * width) / height / Math.max(6, 2.52 * coast[index].r + 1),
+            ),
       start: performance.now(),
     }
   }
@@ -409,17 +460,22 @@ export function chart(
     fleet.forEach((f) => f(sec))
     renderer.render(scene, camera)
     const occupied: T.Vector3[] = []
-    pins.forEach((pin, i) => {
+    const pinTop = width <= 900 ? 143 : 112
+    order.forEach((i) => {
+      const pin = pins[i]
       const p = spots[i].clone().setY(0.4).project(camera)
       const x = (p.x = ((p.x + 1) * width) / 2),
-        y = (p.y = ((1 - p.y) * height) / 2 + ((radii[i] * 0.51 * height) / span) * camera.zoom)
+        y = (p.y =
+          ((1 - p.y) * height) / 2 +
+          Math.max(15, ((radii[i] * 0.55 * height) / span) * camera.zoom))
       pin.hidden =
         selected >= 0 ||
-        x < 40 ||
-        x > width - 40 ||
-        y < 95 ||
-        y > height - 130 ||
-        occupied.some((q) => Math.abs(q.x - x) < 132 && Math.abs(q.y - y) < 38)
+        (i !== order[0] && ((radii[i] * height) / span) * camera.zoom < 11) ||
+        x < 60 ||
+        x > width - 60 ||
+        y < pinTop ||
+        y > height - 139 ||
+        occupied.some((q) => Math.abs(q.x - x) < 139 && Math.abs(q.y - y) < 54)
       if (!pin.hidden) {
         pin.style.transform = 'translate(' + x + 'px,' + y + 'px) translate(-50%,-20%)'
         occupied.push(p)

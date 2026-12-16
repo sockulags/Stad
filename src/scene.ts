@@ -190,6 +190,7 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
     walker.camera.aspect = aspect
     walker.camera.updateProjectionMatrix()
     span = Math.max(size.y / 0.8, size.x / (aspect * (width < 700 ? 0.925 : 0.81)))
+    camera.far = Math.max(2000, span * 4 + 100)
     camera.left = (-span * aspect) / 2
     camera.right = (span * aspect) / 2
     camera.top = span / 2
@@ -338,7 +339,7 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
             b.district.id !== state.district
           )
             continue
-          pairs.push([a, b])
+          if (pairs.length <= 3000) pairs.push([a, b])
           related.add(a.file.path)
           related.add(path)
         }
@@ -359,7 +360,11 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
       outline.position.set(l.x, l.h / 2, l.z)
       outline.renderOrder = 5
       arcs.add(outline)
-      if (move) focus(new T.Vector3(l.x, l.h / 2, l.z), Math.min(span / (l.h + 6), 3.7))
+      if (move)
+        focus(
+          new T.Vector3(l.x, l.h / 2, l.z),
+          Math.min(span / (l.h + 6), Math.max(3.7, span / 15)),
+        )
     } else if (move && state.district !== undefined) {
       const box = new T.Box3()
       for (const l of lots)
@@ -385,6 +390,26 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
       new T.Vector2(((e.clientX - box.x) / width) * 2 - 1, 1 - ((e.clientY - box.y) / height) * 2),
       walking ? walker.camera : camera,
     )
+    if (lots.length > 800) {
+      // Towers are axis-aligned boxes. Test those bounds directly rather than
+      // asking Three to transform and ray-test each instanced triangle mesh.
+      const bounds = new T.Box3(),
+        point = new T.Vector3()
+      let best: Lot | undefined,
+        near = Infinity
+      for (const lot of lots) {
+        const half = lot.w / 2
+        bounds.min.set(lot.x - half, 0, lot.z - half)
+        bounds.max.set(lot.x + half, lot.h, lot.z + half)
+        if (!picker.ray.intersectBox(bounds, point)) continue
+        const d = point.distanceToSquared(picker.ray.origin)
+        if (d < near) {
+          near = d
+          best = lot
+        }
+      }
+      return best
+    }
     const id = picker.intersectObject(mesh, false)[0]?.instanceId
     return id === undefined ? undefined : lots[id]
   }

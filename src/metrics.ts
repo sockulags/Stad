@@ -6,6 +6,7 @@ export function selected(path: string) {
   return include(path) && !excluded.test(path.replace(/(^|\/)coverage\/lcov\.info$/, '$1lcov.info'))
 }
 export function attachCoverage(files: Building[], text: string) {
+  const paths = new Map(files.map((f) => [f.path, f]))
   let found = 0
   for (const record of text.split('end_of_record')) {
     const path = record
@@ -13,9 +14,9 @@ export function attachCoverage(files: Building[], text: string) {
       .trim()
       .replaceAll('\\', '/')
     if (!path) continue
-    const f = files
-      .filter((f) => path === f.path || path.endsWith('/' + f.path))
-      .sort((a, b) => b.path.length - a.path.length)[0]
+    let key = path
+    while (!paths.has(key) && key.includes('/')) key = key.slice(key.indexOf('/') + 1)
+    const f = paths.get(key)
     if (!f) continue
     const lines = [...record.matchAll(/^DA:\d+,(\d+)/gm)]
     if (lines.length) {
@@ -29,35 +30,59 @@ export function attachCoverage(files: Building[], text: string) {
 // Tarjan's algorithm identifies entire cycles, including indirect imports.
 export function markGraph(files: Building[]) {
   const map = new Map(files.map((f) => [f.path, f]))
-  const incoming = new Set(files.flatMap((f) => f.imports))
-  const stack: string[] = [],
-    active = new Set<string>(),
-    index = new Map<string, number>(),
-    low = new Map<string, number>()
-  function visit(p: string) {
-    low.set(p, index.size)
-    index.set(p, index.size)
-    stack.push(p)
-    active.add(p)
-    for (const to of map.get(p)!.imports) {
-      if (!map.has(to)) continue
-      if (!index.has(to)) {
-        visit(to)
-        low.set(p, Math.min(low.get(p)!, low.get(to)!))
-      } else if (active.has(to)) low.set(p, Math.min(low.get(p)!, index.get(to)!))
-    }
-    if (index.get(p) !== low.get(p)) return
-    const cycle: string[] = []
-    do {
-      const k = stack.pop()!
-      active.delete(k)
-      cycle.push(k)
-    } while (cycle.at(-1) !== p)
-    if (cycle.length > 1) for (const k of cycle) map.get(k)!.cycle = cycle
-  }
   for (const f of files) {
-    f.orphan = !incoming.has(f.path)
+    f.orphan = true
     delete f.cycle
+    delete f.cycleSize
   }
-  for (const f of files) if (!index.has(f.path)) visit(f.path)
+  for (const f of files)
+    for (const path of f.imports) {
+      const target = map.get(path)
+      if (target) target.orphan = false
+    }
+  const stack: Building[] = [],
+    active = new Set<Building>(),
+    index = new Map<Building, number>(),
+    low = new Map<Building, number>()
+  // A generated dependency chain may be deeper than the JS call stack.
+  const calls: { file: Building; next: number }[] = []
+  function start(file: Building) {
+    low.set(file, index.size)
+    index.set(file, index.size)
+    stack.push(file)
+    active.add(file)
+    calls.push({ file, next: 0 })
+  }
+  for (const root of files) {
+    if (index.has(root)) continue
+    start(root)
+    while (calls.length) {
+      const frame = calls.at(-1)!
+      const file = frame.file
+      if (frame.next < file.imports.length) {
+        const to = map.get(file.imports[frame.next++])
+        if (to && !index.has(to)) start(to)
+        else if (to && active.has(to)) low.set(file, Math.min(low.get(file)!, index.get(to)!))
+        continue
+      }
+      calls.pop()
+      const parent = calls.at(-1)?.file
+      if (parent) low.set(parent, Math.min(low.get(parent)!, low.get(file)!))
+      if (index.get(file) !== low.get(file)) continue
+      const group: Building[] = []
+      do {
+        const item = stack.pop()!
+        active.delete(item)
+        group.push(item)
+      } while (group.at(-1) !== file)
+      if (group.length > 1) {
+        // Avoid quadratic JSON expansion when exporting a large SCC.
+        const names = group.length <= 64 ? group.map((f) => f.path) : undefined
+        for (const member of group) {
+          if (names) member.cycle = names
+          else member.cycleSize = group.length
+        }
+      }
+    }
+  }
 }

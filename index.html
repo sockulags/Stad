@@ -230,8 +230,9 @@ npm run stad -- /sökväg/till/repo</pre>
       </p>
       <p>
         Öppna en mapp med JS, TS, Vue, Svelte, C#, Python, Rust, Java, Go eller SQL. Analysen sker i
-        din webbläsare. Filinnehållet skickas ingenstans. Högst 800 filer på upp till 512 KiB
-        vardera analyseras.
+        din webbläsare. Filinnehållet skickas ingenstans. Stad läser högst 25 000 källfiler, upp
+        till 2 MiB per fil och 256 MiB totalt. Tryck på kompassen för att jämföra med Miljonstad
+        eller dölja tester. Stad känner igen testfiler på fil- och mappnamnen.
       </p>
       <p>
         Välj <strong>Trafik</strong> för att se en inspelad CPU-profil. För ett eget projekt kan du
@@ -280,6 +281,14 @@ npm run stad -- /sökväg/till/repo</pre>
           <i data-icon="X"></i>
         </button>
       </div>
+      <div id="scaleStrip" class="panel row">
+        <button id="includeTests" aria-pressed="true" title="Uppskattning från fil- och mappnamn">
+          Med tester
+        </button>
+        <button id="million" aria-pressed="false" title="Jämför med en demo på en miljon rader">
+          + Miljonstad
+        </button>
+      </div>
       <div id="chartBase">
         <div id="islandInfo" class="panel" hidden></div>
         <div id="chartMessage" role="status"></div>
@@ -305,6 +314,10 @@ npm run stad -- /sökväg/till/repo</pre>
         aria-label="Sök ö"
         autocomplete="off"
       />
+      <p class="scaleHint">
+        Öarnas yta följer radantalet. Under 1 000 rader förstoras små öar. ≥ betyder att filer har
+        hoppats över. Tester uppskattas via sökvägar.
+      </p>
       <div id="islandList" class="scroll"></div>
     </dialog>
     <dialog id="source">

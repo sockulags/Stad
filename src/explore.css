@@ -387,3 +387,101 @@ summary {
 #workList summary.file {
   gap: 9px;
 }
+.pin {
+  padding: 7px 10px 6px;
+  max-width: 138px;
+}
+.pin::before {
+  position: absolute;
+  left: 10px;
+  top: 11px;
+  width: 7px;
+  height: 7px;
+}
+.pin span {
+  display: block;
+  max-width: 116px;
+  padding-left: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pin small {
+  display: block;
+  font-size: 10px;
+  color: #c0d3e2;
+  font-weight: 500;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  margin-top: 1px;
+}
+#scaleStrip {
+  position: absolute;
+  top: var(--gap);
+  left: 50%;
+  transform: translateX(-50%);
+  gap: 3px;
+  padding: 4px;
+}
+#scaleStrip button {
+  height: 33px;
+  font-size: 13px;
+  color: #ccd5e2;
+}
+#scaleStrip [aria-pressed='true'] {
+  color: var(--mint);
+  background: #62efd11a;
+}
+#includeTests::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+}
+#includeTests[aria-pressed='true']::before {
+  background: var(--mint);
+}
+.testMeter {
+  height: 6px;
+  border-radius: 6px;
+  background: linear-gradient(to left, #ffbf6a var(--tests), #62efd1 var(--tests));
+  margin-bottom: 5px;
+}
+.testParts {
+  font-size: 12px;
+  justify-content: space-between;
+  color: #62efd1;
+  margin-bottom: 12px;
+}
+.testParts span + span {
+  color: #ffbf6a;
+}
+#places .scaleHint {
+  font-size: 12px;
+  line-height: 1.4;
+  margin: 12px 0;
+}
+#places .file small {
+  flex: none;
+}
+@media (max-width: 900px) {
+  #scaleStrip {
+    top: calc(var(--gap) + 68px);
+    font-size: 12px;
+  }
+  #scaleStrip button {
+    height: 30px;
+    padding: 0 10px;
+  }
+  #chartMessage {
+    font-size: 12px;
+  }
+  #islandInfo {
+    max-height: 46dvh;
+  }
+}
+@media (max-height: 520px) and (min-width: 720px) {
+  #scaleStrip {
+    top: calc(var(--gap) + 10px);
+  }
+}

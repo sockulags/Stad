@@ -5,6 +5,8 @@ export type Building = {
   symbols?: SymbolInfo[]
   coverage?: number
   cycle?: string[]
+  cycleSize?: number
+  limitedImports?: boolean
   orphan?: boolean
 
   digest?: string
@@ -20,6 +22,7 @@ export type City = {
   skipped: number
   demo?: boolean
   sample?: boolean
+  localFolder?: boolean
   dependencies?: string[]
   updated?: string
   private?: boolean

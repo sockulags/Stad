@@ -76,11 +76,33 @@ function config(input: Map<string, string>) {
 export function linkProject(raw: Building[], configs: Map<string, string>) {
   const paths = new Set(raw.map((f) => f.path))
   const { rules, packages, deps } = config(configs)
-  const byLang = new Map<string, string[]>()
+  // Index namespace and module suffixes once. A linear scan through every
+  // source file per import is particularly costly on large C# solutions.
+  const modules = new Map<string, string[]>()
+  function register(lang: string, key: string, path: string) {
+    const id = lang + ':' + key
+    if (!modules.has(id)) modules.set(id, [])
+    modules.get(id)!.push(path)
+  }
   for (const f of raw) {
-    const key = language(f.path)
-    if (!byLang.has(key)) byLang.set(key, [])
-    byLang.get(key)!.push(f.path)
+    const lang = language(f.path)
+    if (lang === 'C#') {
+      if (f.namespace) register(lang, f.namespace, f.path)
+      continue
+    }
+    if (lang === 'Go') {
+      register(lang, parent(f.path), f.path)
+      continue
+    }
+    if (['JavaScript', 'TypeScript', 'Vue', 'Svelte'].includes(lang)) continue
+    let base = f.path.replace(/\.[^.]+$/, '')
+    while (base) {
+      register(lang, base, f.path)
+      if (/\/(?:__init__|mod)$/.test(base)) register(lang, parent(base), f.path)
+      if (lang === 'Java' && parent(base)) register(lang, parent(base) + '/*', f.path)
+      if (!base.includes('/')) break
+      base = base.slice(base.indexOf('/') + 1)
+    }
   }
   const lookup = (t: string) => resolve('root.ts', './' + t, paths)
   function targets(f: Building, ref: string): string[] {
@@ -115,33 +137,37 @@ export function linkProject(raw: Building[], configs: Map<string, string>) {
       }
       return []
     }
-    const candidates = byLang.get(lang) ?? []
-    const key = ref
-      .replace(/^\.+|^(crate|self|super)::/g, '')
-      .replace(/::|\./g, '/')
-      .replace(/\/\*$/, '')
+    const matches = (key: string) => modules.get(lang + ':' + key) ?? []
+    if (lang === 'C#') return matches(ref)
+    if (lang === 'Go') {
+      let key = ref
+      while (key.includes('/') && !matches(key).length) key = key.slice(key.indexOf('/') + 1)
+      return matches(key)
+    }
+    const key = ref.replace(/^\.+|^(crate|self|super)::/g, '').replace(/::|\./g, '/')
     if (!key) return []
-    return candidates.filter((p) => {
-      const base = p.replace(/\.[^.]+$/, '')
-      if (lang === 'Go') return ref === parent(p) || ref.endsWith('/' + parent(p))
-      if (lang === 'C#') return rawNamespace.get(p) === ref
-      const full = '/' + base
-      return (
-        full.endsWith('/' + key) ||
-        full.endsWith('/' + key + '/__init__') ||
-        full.endsWith('/' + key + '/mod') ||
-        (lang === 'Rust' && (key + '/').startsWith(base.replace(/^src\//, '') + '/')) ||
-        (lang === 'Java' && ref.endsWith('.*') && ('/' + parent(p)).endsWith('/' + key))
-      )
-    })
+    if (lang === 'Rust') {
+      let base = key
+      while (base.includes('/') && !matches(base).length) base = parent(base)
+      return matches(base)
+    }
+    return matches(key)
   }
-  const rawNamespace = new Map(raw.map((f) => [f.path, f.namespace]))
-  const files = raw.map((f) => ({
-    ...f,
-    imports: [...new Set(f.imports.flatMap((ref) => targets(f, ref)))]
-      .filter((p) => p !== f.path)
-      .sort(),
-  }))
+  const files = raw.map((f) => {
+    const found = new Set<string>()
+    let limited = false
+    outer: for (const ref of f.imports) {
+      for (const target of targets(f, ref)) {
+        if (target === f.path || found.has(target)) continue
+        if (found.size >= 256) {
+          limited = true
+          break outer
+        }
+        found.add(target)
+      }
+    }
+    return { ...f, imports: [...found].sort(), ...(limited ? { limitedImports: true } : {}) }
+  })
   for (const [path, text] of configs) if (path.endsWith('lcov.info')) attachCoverage(files, text)
   markGraph(files)
   return { files, dependencies: [...deps].sort() }

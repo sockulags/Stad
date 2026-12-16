@@ -1,3 +1,4 @@
+import { snapshotLimits } from './scale.ts'
 import { markGraph } from './metrics.ts'
 import { gunzipSync } from 'fflate'
 import type { City } from './model.ts'
@@ -25,7 +26,7 @@ export function unpack(bytes: Uint8Array): Catalog {
       !city ||
       typeof city.name !== 'string' ||
       !Array.isArray(city.files) ||
-      city.files.length > 800 ||
+      city.files.length > snapshotLimits.files ||
       !Number.isSafeInteger(city.skipped)
     )
       throw Error('Projekt')
@@ -104,10 +105,12 @@ export function exampleCities(base: City) {
       ][Math.floor(i / 3)]
       const path = section + '/' + mod + '.' + ext
       const seed = hash(name + path),
-        lines = 55 + (seed % 610)
+        lines = Math.round(
+          (55 + (seed % 610)) * { py: 0.28, cs: 1, rs: 0.65, go: 1.9, sql: 0.14, java: 3.1 }[ext],
+        )
       const symbols = Array.from({ length: 2 + (seed % 5) }, (_, k) => ({
         name: ['init', 'parse', 'load', 'validate', 'process', 'save'][k] + mod,
-        line: 11 + k * Math.floor(lines / 8),
+        line: Math.min(lines, 6 + k * Math.floor(lines / 8)),
         complexity: 1 + ((seed >>> (3 * k)) % 12),
       }))
       return {
@@ -143,4 +146,52 @@ export function exampleCities(base: City) {
     })
   }
   return [{ ...base, primary: 'TypeScript', sample: true }, ...demos]
+}
+
+// A synthetic, independently selectable size reference. Adjacent pairs
+// always add up to 400 lines, including within the test directory.
+export function metropolis(): City {
+  const districts = [
+    'Avtal',
+    'Butik',
+    'Kunder',
+    'Lager',
+    'Order',
+    'Rapporter',
+    'Tjänster',
+    'Tester',
+  ]
+  const files: City['files'] = []
+  for (let i = 0; i < 5000; i++) {
+    const test = i >= 3500
+    const j = test ? i - 3500 : i
+    const district = districts[test ? 7 : Math.floor(j / 500)]
+    const name = district + String(j % 500).padStart(3, '0')
+    const path =
+      district + '/Modul' + Math.floor(j / 50) + '/' + name + (test ? 'Tests' : '') + '.cs'
+    const lines = 200 + (i % 2 === 0 ? 1 : -1) * (hash(String(i >> 1)) % 167)
+    const symbols = Array.from({ length: Math.ceil(lines / 48) }, (_, k) => ({
+      line: 4 + k * 46,
+      name: (test ? 'Test' : 'Hantera') + name + '_' + (k + 1),
+      complexity: 1 + (hash(path + k) % 7),
+    })).filter((s) => s.line <= lines)
+    const imports = test ? [files[(j * 31) % 3500].path] : i % 50 ? [files[i - 1].path] : []
+    files.push({
+      path,
+      lines,
+      functions: symbols.length,
+      imports,
+      symbols,
+      complexity: 1 + symbols.reduce((n, f) => n + f.complexity - 1, 0),
+    })
+  }
+  markGraph(files)
+  return {
+    name: 'Miljonstad',
+    files,
+    sample: true,
+    primary: 'C#',
+    skipped: 0,
+    dependencies: ['demo-sdk'],
+  }
 }

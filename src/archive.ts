@@ -1,3 +1,4 @@
+import { snapshotLimits } from './scale.ts'
 import { unzipSync } from 'fflate'
 import { project } from './project.ts'
 import { selected, configFile } from './metrics.ts'
@@ -12,9 +13,9 @@ export function archive(name: string, zip: Uint8Array): City {
       const path = f.name.slice(f.name.indexOf('/') + 1)
       if (!selected(path) || path.includes('..') || path.startsWith('/')) return false
       if (
-        size + f.originalSize > 32 * 1024 * 1024 ||
-        f.originalSize > 524288 ||
-        (configFile.test(path) ? configs >= 200 : count >= 800)
+        size + f.originalSize > snapshotLimits.bytes ||
+        f.originalSize > snapshotLimits.perFile ||
+        (configFile.test(path) ? configs >= 1000 : count >= snapshotLimits.files)
       ) {
         skipped++
         return false

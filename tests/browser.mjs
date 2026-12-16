@@ -1,3 +1,5 @@
+import { pathToFileURL } from 'node:url'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { serve } from '../scripts/stad.ts'
@@ -219,5 +221,85 @@ test(
     await other.click('#disconnect')
     await page.waitForSelector('#visitors span', { state: 'detached' })
     assert.deepEqual(errors, [])
+  },
+)
+
+test(
+  'standalone edition reads one million lines offline and filters test files on the map',
+  { timeout: 150000 },
+  async (t) => {
+    const folder = mkdtempSync('million-')
+    t.after(() => rmSync(folder, { recursive: true, force: true }))
+    const program = Array.from({ length: 39 }, (_, i) =>
+      [
+        '   public int Calculate' + i + '(int value) {',
+        '      var result = Math.Abs(value % ' + (i + 2) + ');',
+        '      if (result > 128) return value - result;',
+        '      return result + ' + i + ';',
+        '   }',
+      ].join('\n'),
+    ).join('\n')
+    for (let i = 0; i < 5000; i++) {
+      const name = 'Item' + i + (i >= 3500 ? 'Tests' : '')
+      const source = [
+        'using System;',
+        i ? 'using Volume.Item' + (i - 1) + ';' : 'using System.Linq;',
+        'namespace Volume.Item' + i + ';',
+        'public class ' + name + ' {',
+        program,
+        '}',
+      ].join('\n')
+      writeFileSync(resolve(folder, name + '.cs'), source + '\n')
+    }
+    execFileSync(process.execPath, ['scripts/offline.ts'])
+    const browser = await chromium.launch({
+      ...(process.env.CHROME_PATH
+        ? { executablePath: process.env.CHROME_PATH }
+        : { channel: 'chrome' }),
+      args: ['--enable-unsafe-swiftshader'],
+    })
+    t.after(() => browser.close())
+    const page = await browser.newPage({
+      viewport: { width: 950, height: 740 },
+      reducedMotion: 'reduce',
+    })
+    page.setDefaultTimeout(75000)
+    const errors = [],
+      network = []
+    page.on('pageerror', (err) => errors.push(err.message))
+    page.on('console', (e) => {
+      if (e.type() === 'error') errors.push(e.text())
+    })
+    page.on('request', (req) => {
+      if (/^https?:/.test(req.url())) network.push(req.url())
+    })
+    await page.context().setOffline(true)
+    if (process.env.GITHUB_ACTIONS) await page.goto(pathToFileURL(resolve('out/Stad.html')).href)
+    else await page.setContent(readFileSync('out/Stad.html', 'utf8'))
+    await page.waitForSelector('#overlay .label')
+    await page.locator('#folder').setInputFiles(resolve(folder))
+    await page.waitForFunction(
+      (name) => document.querySelector('#projectName').textContent === name,
+      folder,
+    )
+    const stat = async (selector) => Number((await page.innerText(selector)).replace(/\s/g, ''))
+    assert.equal(await stat('#lines'), 1000000)
+    assert.equal(await stat('#count'), 5000)
+    assert.equal(await stat('#edges'), 4999)
+    await page.click('#search')
+    await page.fill('#query', 'Item4999Tests.cs')
+    await page.keyboard.press('Enter')
+    assert.equal(await page.innerText('#detail h2'), 'Item4999Tests.cs')
+    await page.keyboard.press('Escape')
+    await page.click('#harbor')
+    await page.click('#directory')
+    await page.locator('#islandList button').first().click()
+    assert.match(await page.innerText('.testParts'), /300\s000 testrader/)
+    await page.click('#includeTests')
+    await page.click('#enterCity')
+    assert.equal(await stat('#count'), 3500)
+    assert.equal(await stat('#lines'), 700000)
+    assert.deepEqual(errors, [])
+    assert.deepEqual(network, [])
   },
 )

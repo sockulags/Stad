@@ -1,6 +1,6 @@
 {
   "name": "stad",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Din kodbas som en levande 3D-stad",
   "type": "module",
@@ -17,7 +17,8 @@
     "profile": "npm run demo && node scripts/profile.ts",
     "atlas": "node scripts/atlas.ts",
     "room": "node scripts/room.ts",
-    "preroom": "npm run build"
+    "preroom": "npm run build",
+    "offline": "npm run build && node scripts/offline.ts"
   },
   "engines": {
     "node": ">=22.18"

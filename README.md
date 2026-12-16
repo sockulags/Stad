@@ -4,7 +4,7 @@
 
 Promenera i din kodbas. Varje repo blir en ö, varje mapp en stadsdel och varje fil ett hus. Följ projektet genom Git-historiken, mät trafik med en CPU-profil eller möt en kollega på gatunivå.
 
-![Skärgården med Stad och sex exempelprojekt](docs/skargard.png)
+![Miljonstad med en miljon rader bredvid Stad och sex exempelprojekt](docs/skargard.png)
 
 ## Kom igång
 
@@ -30,7 +30,13 @@ I översiktsvyn roterar du med vänster musknapp, panorerar med höger och zooma
 
 Tryck på kompassen eller öppna sidan med `#skargard`. Där finns en ö byggd av Stad självt samt sex exempelöar. Kajen har exempel på testtäckning, bygglov och agentjobb. Dra för att rotera, zooma med hjulet eller två fingrar och byt mellan dag och natt med månen. **Alla öar** söker på namn, språk och paket.
 
-Varje ö är ett repo. Översikten visar upp till 21 av de största filerna på varje ö. Tryck på ön och välj **Flyg till staden** för hela det analyserade urvalet. Grannöar med gemensamma paket har broar. På ön listas även avlägsna projekt med samma paket. En kran betyder push de senaste 14 dagarna. Mer skog betyder minst ett halvårs vila.
+Varje ö är ett repo. Från 1 000 analyserade rader ger tio gånger fler rader tio gånger större landyta. Mindre projekt får en minsta yta så att de går att välja. Alla analyserade filer bidrar till stadens silhuett, grupperade i högst 290 kvarter per ö. Tryck på ön och välj **Flyg till staden** för att se enskilda filer.
+
+Välj **+ Miljonstad** eller öppna sidan med `#miljon` för att jämföra dina öar med ett exempel på 5 000 filer och en miljon rader. Av dem ligger 300 000 rader i testfiler. Klicka på **Med tester** för att se hur öarna krymper när testfilerna försvinner. Kvarter där testkod dominerar är orange. Stad uppskattar andelen testkod utifrån namn som `tests/`, `App.Tests/`, `user.spec.ts` och `auth_test.go`. Tester som delar fil med annan kod kan inte särskiljas. Testtäckning mäts separat med LCOV.
+
+Använd **Öppna mapp** och tryck sedan på kompassen för att lägga en lokal kodbas på kartan. Öppna fler mappar med olika namn för att jämföra dem i samma flik.
+
+Grannöar med gemensamma paket har broar. På ön listas även avlägsna projekt med samma paket. En kran betyder push de senaste 14 dagarna. Mer skog betyder minst ett halvårs vila.
 
 ### Din egen karta
 
@@ -130,7 +136,11 @@ JS, TS, JSX, TSX och skript i Vue och Svelte analyseras med Babel. C#, Python, R
 
 Med **Öppna mapp** läses valda filer i en Web Worker. Stad kör aldrig den analyserade koden, laddar inte upp filinnehållet och sparar inte projektet mellan sidladdningar. Öppna mappen på nytt efter ändringar. Även om webbläsaren använder ordet ”ladda upp” i mappdialogen får appen bara lokal läsåtkomst till urvalet.
 
-- Högst 800 filer och 512 KiB per fil. Mappval och GitHub-arkiv har dessutom en gräns på 32 MiB analyserat innehåll. Välj gärna en undermapp i större projekt.
+För att arbeta helt utan nätverk kan du bygga en fristående HTML-fil med `npm run offline` efter `npm ci`. Öppna `out/Stad.html` i Chrome eller Edge och välj **Öppna mapp**. Filen innehåller analysverktyget, demodata och typsnitt. Webbläsarens säkerhetspolicy i filen blockerar nätverksanrop. Serverfunktioner som GitHub-anslutning och möten är avstängda.
+
+- Mappval och GitHub-arkiv stöder upp till 25 000 källfiler, 2 MiB per fil och 256 MiB totalt per projekt. Större projekt kan öppnas en undermapp i taget.
+- Git-historik och livevy via `npm run stad` läser högst 800 filer på upp till 512 KiB vardera per version.
+- Analysen sparar högst 256 matchande importmål per fil. Stad visar en varning om gränsen nås.
 - Vanliga byggmappar, dolda mappar, deklarationsfiler, minifierade JS-filer och `node_modules` filtreras bort. De exakta filtren finns i [model.ts](src/model.ts).
 - Vid syntaxfel visas radantalet. Importer från filen och dess funktionsantal kan då inte beräknas.
 - Över 3 000 kopplingar i beroendevyn kräver ett mindre urval för att bågarna ska visas.

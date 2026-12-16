@@ -8,3 +8,4 @@ public/demo.json
 *.stad
 *.cpuprofile
 /public/stad.json
+/out/

@@ -3,6 +3,7 @@ import { pitch, road, type Block, type Lot } from './layout.ts'
 
 // Model curbs, roofs, parks and markings as batches instead of individual meshes.
 export function streets(blocks: Block[], old?: Map<string, Lot>) {
+  const dense = blocks.reduce((n, b) => n + b.lots.length, 0) > 1500
   let roofOffset = 0
   const animate: ((t: number) => void)[] = []
   const group = new T.Group()
@@ -81,6 +82,7 @@ export function streets(blocks: Block[], old?: Map<string, Lot>) {
       const { x: a, z: b, h, w: s, seed } = l
       used.add(tile(a, b))
       part(a, -0.035, b, pitch - 0.23, 0.07, pitch - 0.23, 0x3c495e)
+      if (dense) continue
       part(a, 0.01, b, s + 0.12, 0.1, s + 0.12, 0x131e30)
       roofOffset = old ? (old.get(l.file.path)?.h ?? 0) - h : 0
       const roof = tint.clone().multiplyScalar(0.22).add(new T.Color(0x202b3e))
@@ -124,6 +126,10 @@ export function streets(blocks: Block[], old?: Map<string, Lot>) {
         const a = x - w / 2 + (i + 0.5) * pitch,
           b = z - depth / 2 + (j + 0.5) * pitch
         if (used.has(tile(a, b))) continue
+        if (dense) {
+          if ((i * 19 + j) % 29 === 0) tree(a, b, i + j)
+          continue
+        }
         part(a, -0.03, b, pitch - 0.3, 0.07, pitch - 0.3, 0x174342)
         for (let k = 0; k < 6; k++)
           tree(
@@ -164,7 +170,7 @@ export function ground(size: number) {
       void main(){world=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
       fragmentShader: `varying vec2 world;
       void main(){
-        vec2 coord=world/2.08;
+        vec2 coord=world/${(2.08 * Math.max(1, Math.floor(size / 65))).toFixed(2)};
         vec2 line=abs(fract(coord-.5)-.5)/fwidth(coord);
         float a=1.-min(1.,min(line.x,line.y));
         vec2 point=abs(fract(coord-.5)-.5)/fwidth(coord);

@@ -23,7 +23,7 @@ export function towers(lots: Lot[]) {
         lots.flatMap(({ file }) => [
           styles.indexOf(language(file.path)),
           file.coverage ?? -1,
-          file.cycle?.length || (file.complexity ?? 0) >= 30 ? 1 : 0,
+          file.cycleSize || file.cycle?.length || (file.complexity ?? 0) >= 30 ? 1 : 0,
         ]),
       ),
       3,

@@ -1,4 +1,6 @@
 import './style.css'
+import { analysisWorker, resource, offline } from './resources.ts'
+import { snapshotLimits, volume, isTest } from './scale.ts'
 import { language } from './languages.ts'
 import { selected, attachCoverage, markGraph } from './metrics.ts'
 import { tasks, type Task, actorColor } from './events.ts'
@@ -185,6 +187,7 @@ function inspect(file: Building) {
       'p',
       [
         language(file.path),
+        isTest(file.path) ? 'Testfil' : '',
         file.complexity ? 'Komplexitet ' + file.complexity : '',
         file.coverage === undefined ? '' : Math.round(file.coverage * 100) + ' % radtäckning',
       ]
@@ -192,8 +195,12 @@ function inspect(file: Building) {
         .join(' · '),
     ),
   )
+  if (file.limitedImports) detail.append(el('p', 'Visar de första 256 matchande importerna.'))
   if (file.orphan) detail.append(el('p', 'Inga kända importörer i urvalet.'))
-  if (file.cycle) detail.append(el('p', 'Importcykel · ' + file.cycle.length + ' filer', 'changed'))
+  if (file.cycleSize || file.cycle)
+    detail.append(
+      el('p', 'Importcykel · ' + (file.cycleSize ?? file.cycle?.length) + ' filer', 'changed'),
+    )
   if (file.symbols?.length) {
     const symbols = el('details')
     symbols.append(el('summary', 'Funktioner och metoder · ' + file.symbols.length))
@@ -354,6 +361,8 @@ function show(city: City, recording?: Recording) {
   if (!city.files.length) messages.push('Inga källfiler i det här steget.')
   if (city.skipped)
     messages.push(city.skipped + ' filer hoppades över på grund av gränser eller läsfel.')
+  if (city.files.some((f) => f.limitedImports))
+    messages.push('Vissa filer har fler än 256 importer. Kopplingarna är begränsade.')
   if (partial) messages.push(partial + ' filer kunde bara analyseras delvis.')
   if (!scene) messages.push('WebGL 2 saknas. Använd sökningen för att läsa filstatistik.')
   notify(messages.join(' '), scene ? 7000 : 0)
@@ -362,7 +371,7 @@ async function loadDemo() {
   if (busy) return
   busy = true
   try {
-    show(await (await fetch(import.meta.env.BASE_URL + 'demo.json')).json())
+    show(await resource('demo'))
   } catch (error) {
     console.error(error)
     notify('Kunde inte visa demostaden. Öppna en lokal mapp.', 0)
@@ -380,21 +389,29 @@ function openFolder(list: FileList) {
   let size = 0
   const entries = inputs
     .filter(([, f]) => {
-      if (f.size > 512 * 1024 || size + f.size > 32 * 1024 * 1024) return false
+      if (f.size > snapshotLimits.perFile || size + f.size > snapshotLimits.bytes) return false
       size += f.size
       return true
     })
-    .slice(0, 800)
+    .slice(0, snapshotLimits.files)
   if (!entries.length) {
-    notify('Ingen källfil under 512 KiB hittades.')
+    notify('Ingen källfil på högst 2 MiB hittades.')
     return
   }
   busy = true
   notify('Analyserar ' + entries.length + ' filer lokalt…', 0)
-  const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+  const worker = analysisWorker()
   worker.onmessage = ({ data }) => {
+    if (data.progress) {
+      notify('Läser lokalt · ' + fmt(data.progress) + ' av ' + fmt(entries.length) + ' filer', 0)
+      return
+    }
     busy = false
     worker.terminate()
+    if (data.files.length) {
+      data.localFolder = true
+      openHarbor.remember(data)
+    }
     show(data)
   }
   worker.onerror = () => {
@@ -414,7 +431,7 @@ function results() {
     )
     .sort((a, b) => b.lines - a.lines)
   get('results').replaceChildren(
-    ...list.map((f) => {
+    ...list.slice(0, 200).map((f) => {
       const button = fileButton(f, true)
       const sym =
         q &&
@@ -431,6 +448,10 @@ function results() {
       return button
     }),
   )
+  if (list.length > 200)
+    get('results').append(
+      el('p', 'Visar 200 av ' + fmt(list.length) + ' träffar. Sök mer specifikt för att se fler.'),
+    )
   if (!list.length) get('results').append(el('p', 'Inga matchande filer.'))
   get('results').scrollTop = 0
 }
@@ -629,9 +650,7 @@ get('history').onclick = async () => {
   }
   busy = true
   try {
-    releases ??= (await (
-      await fetch(import.meta.env.BASE_URL + 'releases.json')
-    ).json()) as Chronicle
+    releases ??= (await resource('releases')) as Chronicle
     travel.open(releases)
   } catch (error) {
     console.error(error)
@@ -642,6 +661,18 @@ get('history').onclick = async () => {
 }
 let factoryJobs: Task[] = [],
   lastFactory = ''
+if (offline) {
+  document.title = 'Stad · Offline'
+  get('team').hidden = true
+  get('github').hidden = true
+  get('open').title = 'Öppna mapp lokalt · Offline'
+  get('guide').prepend(
+    el(
+      'p',
+      'Offlineversion · Den här filen innehåller hela appen. Nätverksanslutningar är spärrade.',
+    ),
+  )
+}
 const setMeeting = meeting(
   () => scene?.pose() ?? { x: 0, z: 0, walk: false, yaw: 0 },
   (others) => scene?.others(others),
@@ -651,7 +682,7 @@ const openHarbor = harbor((city) => show(city), local)
 get('harbor').onclick = () => {
   travel.pause()
   spin(false)
-  openHarbor()
+  openHarbor.launch()
 }
 if (local) {
   refresh()
@@ -684,7 +715,7 @@ if (local) {
 } else
   loadDemo().then(() => {
     if (data?.demo) {
-      if (location.hash === '#skargard') get('harbor').click()
+      if (['#skargard', '#miljon'].includes(location.hash)) get('harbor').click()
       if (location.hash === '#historik') get('history').click()
       if (location.hash === '#trafik') get('traffic').click()
     }
@@ -740,8 +771,10 @@ get('traffic').onclick = async () => {
   }
   busy = true
   try {
-    const response = await fetch(import.meta.env.BASE_URL + 'traffic.json')
-    applyTraffic(await response.json(), 'Three.js r187 · 64 kuber, rotation och stråltest i Node')
+    applyTraffic(
+      await resource('traffic'),
+      'Three.js r187 · 64 kuber, rotation och stråltest i Node',
+    )
   } catch {
     notify('Kunde inte läsa demoprofilen.')
   } finally {
@@ -776,15 +809,17 @@ let filter = 0
 const filters = [...get('filters').querySelectorAll('button')]
 function risks() {
   const population = data.files
+  const { tests } = volume(data)
   const measured = population.filter((f) => f.coverage !== undefined)
-  const cycles = population.filter((f) => f.cycle)
+  const cycles = population.filter((f) => f.cycleSize || f.cycle)
   get('riskSummary').textContent =
     population.length +
     ' filer · ' +
     cycles.length +
     ' i cykler · ' +
     measured.length +
-    ' med mätt testtäckning'
+    ' med mätt testtäckning' +
+    (tests ? ' · ' + fmt(tests) + ' rader i testfiler' : '')
   get('explanation').textContent = [
     'Fler vägval ger högre uppskattad cyklomatisk komplexitet. Rost syns vid 30 eller fler, eller vid en importcykel.',
     'Filer som via en eller flera importer leder tillbaka till sig själva. Välj ett hus för att följa kopplingarna.',
@@ -798,25 +833,38 @@ function risks() {
     measured.sort((a, b) => a.coverage! - b.coverage!),
   ][filter]
   filters.forEach((b, i) => b.setAttribute('aria-pressed', String(filter === i)))
-  const buttons = list.map((f) => {
-    const b = fileButton(f, true)
-    b.querySelector('small')!.textContent = [
-      'K ' + f.complexity,
-      f.cycle?.length + ' filer',
-      f.lines + ' rader',
-      Math.round(100 * f.coverage!) + ' %',
-    ][filter]
-    b.onclick = () => {
-      analysis.close()
-      traffic = undefined
-      select({ file: f.path, links: false }, true)
+  const pane = get('riskList')
+  pane.replaceChildren()
+  pane.scrollTop = 0
+  let cursor = 0
+  function page() {
+    const buttons = list.slice(cursor, cursor + 200).map((f) => {
+      const b = fileButton(f, true)
+      b.querySelector('small')!.textContent = [
+        'K ' + f.complexity,
+        (f.cycleSize ?? f.cycle?.length) + ' filer',
+        f.lines + ' rader',
+        Math.round(100 * f.coverage!) + ' %',
+      ][filter]
+      b.onclick = () => {
+        analysis.close()
+        traffic = undefined
+        select({ file: f.path, links: false }, true)
+      }
+      return b
+    })
+    pane.append(...(buttons.length ? buttons : [el('p', 'Inga filer i den här kategorin.')]))
+    cursor += buttons.length
+    if (cursor < list.length) {
+      const more = el('button', 'Visa fler · ' + fmt(list.length - cursor) + ' kvar', 'file')
+      more.onclick = () => {
+        more.remove()
+        page()
+      }
+      pane.append(more)
     }
-    return b
-  })
-  get('riskList').replaceChildren(
-    ...(buttons.length ? buttons : [el('p', 'Inga filer i den här kategorin.')]),
-  )
-  get('riskList').scrollTop = 0
+  }
+  page()
 }
 filters.forEach(
   (b, i) =>
