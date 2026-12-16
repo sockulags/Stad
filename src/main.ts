@@ -17,6 +17,11 @@ import {
   Scan,
   X,
   RotateCcw,
+  Footprints,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
 } from 'lucide'
 import { districts, excluded, supported, type City, type District, type Building } from './model.ts'
 import { createScene, type Selection } from './scene.ts'
@@ -38,6 +43,11 @@ const icons = {
   Scan,
   X,
   RotateCcw,
+  Footprints,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
 }
 for (const el of document.querySelectorAll<HTMLElement>('[data-icon]')) {
   el.replaceWith(
@@ -69,7 +79,8 @@ let data: City
 let files = new Map<string, Building>()
 let colors = new Map<string, string>()
 let selection: Selection = { links: false }
-let busy = false
+let busy = false,
+  walking = false
 let scene: ReturnType<typeof createScene> | undefined
 let timer: number
 function notify(msg: string, ms = 4500) {
@@ -147,17 +158,20 @@ function inspect(file: Building) {
 }
 function select(next: Selection, move = false) {
   if (!data) return
+  if (walking && move && next.file) setWalk(false)
   selection = next
   tip.hidden = true
   const file = next.file && files.get(next.file)
   detail.hidden = !file
   if (file) inspect(file)
   const active = next.links || !!file
-  get('buildings').setAttribute('aria-pressed', String(!active))
-  get('links').setAttribute('aria-pressed', String(active))
+  get('buildings').setAttribute('aria-pressed', String(!walking && !active))
+  get('links').setAttribute('aria-pressed', String(!walking && active))
   for (const [i, btn] of [...get('groups').children].entries())
     btn.setAttribute('aria-pressed', String(i === next.district))
   const count = scene?.select(next, move)
+  if (count && count > 3000)
+    notify('Fler än 3 000 beroenden. Välj en fil eller stadsdel för att se kopplingarna.')
   if (count === 0 && next.links && !file) notify('Inga lokala beroenden hittades i urvalet.')
 }
 function chooseGroup(id: number) {
@@ -175,6 +189,8 @@ function show(city: City) {
     notify('Hittade inga läsbara JS- eller TS-filer.')
     return
   }
+  setWalk(false)
+  spin(false)
   data = city
   groups = districts(data.files)
   files = new Map(city.files.map((f) => [f.path, f]))
@@ -294,8 +310,42 @@ for (const dialog of [guide, finder]) {
   }
 }
 get('toggle').onclick = () => collapse(!get('groups').hidden)
-get('buildings').onclick = () => select({ district: selection.district, links: false })
-get('links').onclick = () => select({ district: selection.district, links: true })
+function setWalk(enabled: boolean) {
+  if (!scene || walking === enabled) return
+  walking = enabled
+  spin(false)
+  document.body.classList.toggle('walking', enabled)
+  get('walk').setAttribute('aria-pressed', String(enabled))
+  scene.walk(enabled)
+  if (enabled) notify('Gå med WASD eller pilarna. Dra för att se dig omkring.', 3200)
+  else notify('')
+}
+get('walk').onclick = () => {
+  if (!data) return
+  setWalk(!walking)
+  select({ links: false })
+}
+get('buildings').onclick = () => {
+  setWalk(false)
+  select({ district: selection.district, links: false })
+}
+for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-key]')) {
+  const key = btn.dataset.key!
+  btn.onpointerdown = (e) => {
+    btn.setPointerCapture(e.pointerId)
+    scene?.keys.add(key)
+  }
+  btn.onlostpointercapture = () => scene?.keys.delete(key)
+}
+window.addEventListener('blur', () => scene?.keys.clear())
+window.addEventListener('keyup', (e) => scene?.keys.delete(e.code))
+document.addEventListener('focusin', () => {
+  if (guide.open || finder.open) scene?.keys.clear()
+})
+get('links').onclick = () => {
+  setWalk(false)
+  select({ district: selection.district, links: true })
+}
 get('plus').onclick = () => scene?.zoom(1.33)
 get('minus').onclick = () => scene?.zoom(0.75)
 function spin(enabled: boolean) {
@@ -314,6 +364,19 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault()
     get('search').click()
   }
-  if (e.key === 'Escape') select({ links: false }, true)
+  if (e.key === 'Escape') {
+    if (!selection.file) setWalk(false)
+    select({ links: false }, !walking)
+  }
+  if (
+    walking &&
+    /^(Key[WASD]|Arrow(Left|Right|Up|Down))$/.test(e.code) &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey
+  ) {
+    e.preventDefault()
+    scene?.keys.add(e.code)
+  }
 })
 loadDemo()

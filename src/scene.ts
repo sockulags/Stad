@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { layout, type Lot } from './layout.ts'
+import { layout, road, type Lot } from './layout.ts'
 import type { District } from './model.ts'
+import { Walker } from './walk.ts'
 import { towers } from './facade.ts'
 import { ground, streets } from './streets.ts'
 
@@ -88,6 +89,20 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
   controls.enableDamping = true
   controls.dampingFactor = 0.14
   controls.zoomToCursor = true
+  const walker = new Walker()
+  let blocks: ReturnType<typeof layout> = []
+  let walking = false
+  let grid: ReturnType<typeof ground>
+  function walk(enabled: boolean) {
+    if (!blocks.length) return
+    walking = enabled
+    controls.enabled = !enabled
+    flight = undefined
+    grid.visible = !enabled
+    if (enabled) walker.start(blocks)
+    hover()
+    dirty = true
+  }
   const picker = new T.Raycaster()
   let lots: Lot[] = [],
     byPath = new Map<string, Lot>()
@@ -124,6 +139,8 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
     if (!width || !height || !lots.length) return
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75))
     renderer.setSize(width, height, false)
+    if (width < height * 0.8) north.set(1, 1.56, 0.19).normalize()
+    else north.set(0.69, 0.86, 1).normalize()
     const bounds = new T.Box3()
     const basis = new T.Matrix4().lookAt(north, new T.Vector3(), camera.up).invert()
     for (const l of lots) {
@@ -133,10 +150,25 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
             bounds.expandByPoint(new T.Vector3(l.x + x, y, l.z + z).applyMatrix4(basis))
           }
     }
+    // Sparse districts may have parks and roads beyond the outermost files.
+    for (const block of blocks) {
+      for (const x of [-1, 1])
+        for (const z of [-1, 1]) {
+          bounds.expandByPoint(
+            new T.Vector3(
+              block.x + x * (block.w / 2 + road),
+              -0.52,
+              block.z + z * (block.depth / 2 + road),
+            ).applyMatrix4(basis),
+          )
+        }
+    }
     const size = bounds.getSize(new T.Vector3())
     origin.copy(bounds.getCenter(new T.Vector3()).applyMatrix4(basis.invert()))
     const aspect = width / height
-    span = Math.max(size.y / 0.8, size.x / (aspect * (width < 700 ? 0.98 : 0.81)))
+    walker.camera.aspect = aspect
+    walker.camera.updateProjectionMatrix()
+    span = Math.max(size.y / 0.8, size.x / (aspect * (width < 700 ? 0.925 : 0.81)))
     camera.left = (-span * aspect) / 2
     camera.right = (span * aspect) / 2
     camera.top = span / 2
@@ -151,6 +183,7 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
     reset()
   }
   function focus(to: T.Vector3, zoom: number) {
+    if (walking) return
     const b = T.MathUtils.clamp(zoom, 0.5, controls.maxZoom)
     if (reduce.matches) {
       camera.position.add(to.clone().sub(controls.target))
@@ -163,12 +196,13 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
   }
   function show(groups: District[]) {
     dispose(world)
-    const blocks = layout(groups)
+    blocks = layout(groups)
     lots = blocks.flatMap((b) => b.lots)
     byPath = new Map(lots.map((l) => [l.file.path, l]))
     mesh = towers(lots)
     fit()
-    world.add(mesh, streets(blocks), ground(span))
+    grid = ground(span)
+    world.add(mesh, streets(blocks), grid)
     overlay.replaceChildren()
     labels = blocks.map(({ lots, district }) => {
       const el = document.createElement('button')
@@ -222,7 +256,7 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
           related.add(a.file.path)
           related.add(path)
         }
-      if (pairs.length) updateArcs = connections(pairs, arcs)
+      if (pairs.length && pairs.length <= 3000) updateArcs = connections(pairs, arcs)
     }
     const selected = next.file && byPath.get(next.file)
     if (selected) {
@@ -263,7 +297,7 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
     const box = canvas.getBoundingClientRect()
     picker.setFromCamera(
       new T.Vector2(((e.clientX - box.x) / width) * 2 - 1, 1 - ((e.clientY - box.y) / height) * 2),
-      camera,
+      walking ? walker.camera : camera,
     )
     const id = picker.intersectObject(mesh, false)[0]?.instanceId
     return id === undefined ? undefined : lots[id]
@@ -278,9 +312,23 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
       paint()
     }
   }
-  canvas.onpointermove = hover
+  let drag: PointerEvent | undefined
+  canvas.onpointermove = (e) => {
+    if (walking && drag && drag.pointerId === e.pointerId) {
+      walker.look(e.clientX - drag.clientX, e.clientY - drag.clientY)
+      drag = e
+      dirty = true
+    } else hover(e)
+  }
+  canvas.onpointercancel = () => {
+    drag = down = undefined
+  }
   canvas.onpointerleave = () => hover()
   canvas.onpointerdown = (e) => {
+    if (walking) {
+      drag = e
+      canvas.setPointerCapture(e.pointerId)
+    }
     down = e
     hover()
   }
@@ -292,7 +340,7 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
       Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 5
     )
       cb.pick(pick(e)?.file.path)
-    down = undefined
+    down = drag = undefined
   }
   controls.addEventListener('change', () => (dirty = true))
   controls.addEventListener('start', () => {
@@ -336,17 +384,28 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
       dirty = true
       if (t === 1) flight = undefined
     }
-    controls.update(dt)
+    if (walking) {
+      if (walker.step(dt)) {
+        dirty = true
+        hover()
+      }
+    } else controls.update(dt)
     if (!dirty && (!updateArcs || reduce.matches)) return
     updateArcs?.(now)
-    positionLabels()
-    renderer.render(scene, camera)
+    if (!walking) positionLabels()
+    renderer.render(scene, walking ? walker.camera : camera)
     dirty = false
   }
-  const observer = new ResizeObserver(resize)
+  const observer = new ResizeObserver(() => {
+    const portrait = width < height * 0.8
+    resize()
+    if (portrait !== width < height * 0.8 && !walking && lots.length) reset()
+  })
   observer.observe(canvas)
   frame = requestAnimationFrame(render)
   return {
+    walk,
+    keys: walker.keys,
     show,
     select,
     reset,

@@ -599,3 +599,81 @@ dialog p {
     max-height: 40dvh;
   }
 }
+#pad,
+.walking #tools,
+.walking #overlay,
+.walking #legend {
+  display: none;
+}
+.walking main {
+  background: linear-gradient(#07122a, #3a5a89 45%, #ec9980 64%, #19263c 70%);
+}
+.walking #stats {
+  background: #0b1220db;
+  padding: 10px 14px;
+  border-radius: 10px;
+}
+.walking #pad {
+  display: grid;
+  grid-template-columns: repeat(3, 44px);
+  gap: 5px;
+  position: absolute;
+  bottom: var(--gap);
+  left: var(--gap);
+}
+#pad button {
+  width: 44px;
+  height: 44px;
+  touch-action: none;
+  user-select: none;
+  color: white;
+}
+#pad button:active {
+  color: var(--mint);
+  background: #243643;
+}
+#pad button:first-child {
+  grid-column: 2;
+}
+#pad button:nth-child(2) {
+  grid-column: 1;
+}
+@media (max-width: 900px) {
+  .walking #pad {
+    bottom: 80px;
+  }
+  #modes button {
+    padding: 0 10px;
+  }
+}
+@media (max-width: 520px) {
+  #modes button {
+    padding: 0 7px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  #modes svg {
+    width: 15px;
+  }
+}
+@media (max-width: 365px) {
+  #modes svg {
+    display: none;
+  }
+  #stats {
+    font-size: 11px;
+  }
+}
+@media (max-width: 520px) and (min-height: 660px) {
+  #tools {
+    display: flex;
+    align-items: center;
+  }
+  #tools div {
+    display: flex;
+  }
+  #tools button + button {
+    border-top: none;
+    border-left: 1px solid var(--line);
+  }
+}

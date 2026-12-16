@@ -18,12 +18,10 @@ export function streets(blocks: Block[]) {
     g: T.BufferGeometry = cube,
   ) {
     if (!batches.has(g)) batches.set(g, [])
-    batches
-      .get(g)!
-      .push({
-        matrix: new T.Matrix4().makeScale(w, h, d).setPosition(x, y, z),
-        color: new T.Color(c),
-      })
+    batches.get(g)!.push({
+      matrix: new T.Matrix4().makeScale(w, h, d).setPosition(x, y, z),
+      color: new T.Color(c),
+    })
   }
   function tree(x: number, z: number, i: number) {
     const s = 0.26 + (i % 7) * 0.036

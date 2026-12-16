@@ -46,6 +46,21 @@
       <div id="modes" class="panel">
         <button id="buildings" aria-pressed="true"><i data-icon="Building2"></i>Byggnader</button>
         <button id="links" aria-pressed="false"><i data-icon="Network"></i>Beroenden</button>
+        <button id="walk" aria-pressed="false"><i data-icon="Footprints"></i>Gatunivå</button>
+      </div>
+      <div id="pad">
+        <button class="panel square" data-key="KeyW" aria-label="Framåt">
+          <i data-icon="ArrowUp"></i>
+        </button>
+        <button class="panel square" data-key="KeyA" aria-label="Åt vänster">
+          <i data-icon="ArrowLeft"></i>
+        </button>
+        <button class="panel square" data-key="KeyS" aria-label="Bakåt">
+          <i data-icon="ArrowDown"></i>
+        </button>
+        <button class="panel square" data-key="KeyD" aria-label="Åt höger">
+          <i data-icon="ArrowRight"></i>
+        </button>
       </div>
       <div id="tools">
         <button
@@ -107,6 +122,10 @@
       <p>
         Öppna en mapp med JavaScript eller TypeScript. Analysen sker i din webbläsare. Filinnehållet
         skickas ingenstans. Högst 800 filer på upp till 512 KiB vardera analyseras.
+      </p>
+      <p>
+        På gatunivå går du med WASD eller pilarna. Dra för att se dig omkring. Tryck Esc eller välj
+        Byggnader för att återvända.
       </p>
       <p>Demostaden visar sex moduler från Three.js.</p>
       <button id="demo" class="primary"><i data-icon="RotateCcw"></i>Visa demostaden</button>

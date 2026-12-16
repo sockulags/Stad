@@ -17,7 +17,7 @@ export function towers(lots: Lot[]) {
   const material = new T.ShaderMaterial({
     vertexShader: `
       attribute vec3 detail;
-      varying vec3 vDetail,vColor,vNormal;
+      flat varying vec3 vDetail,vColor,vNormal;
       varying vec2 vUv;
       void main(){
         vColor=instanceColor;
@@ -28,7 +28,7 @@ export function towers(lots: Lot[]) {
       }
     `,
     fragmentShader: `
-      varying vec3 vDetail,vColor,vNormal;
+      flat varying vec3 vDetail,vColor,vNormal;
       varying vec2 vUv;
       float rnd(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
       void main(){
