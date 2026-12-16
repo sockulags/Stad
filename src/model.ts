@@ -1,4 +1,12 @@
+export type SymbolInfo = { name: string; line: number; complexity: number }
 export type Building = {
+  namespace?: string
+  complexity?: number
+  symbols?: SymbolInfo[]
+  coverage?: number
+  cycle?: string[]
+  orphan?: boolean
+
   digest?: string
   path: string
   lines: number
@@ -11,6 +19,14 @@ export type City = {
   files: Building[]
   skipped: number
   demo?: boolean
+  sample?: boolean
+  dependencies?: string[]
+  updated?: string
+  private?: boolean
+  primary?: string
+  agentEvents?: import('./events.ts').Task[]
+  size?: number
+  issue?: string
 }
 
 export const palette = [
@@ -24,9 +40,9 @@ export const palette = [
   '#78dafa',
 ]
 
-export const supported = /\.[cm]?[jt]sx?$/i
+export const supported = /\.(?:[cm]?[jt]sx?|java|cs|py|rs|go|sql|vue|svelte)$/i
 export const excluded =
-  /(^|\/)(node_modules|dist|build|coverage|vendor|out|\.[^/]+)\/|\.min\.js$|\.d\.[cm]?ts$/
+  /(^|\/)(node_modules|dist|build|coverage|vendor|out|target|obj|bin|venv|__pycache__|\.[^/]+)\/|\.min\.js$|\.d\.[cm]?ts$/
 
 export function parent(path: string) {
   return path.slice(0, Math.max(0, path.lastIndexOf('/')))

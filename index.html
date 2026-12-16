@@ -10,6 +10,9 @@
   <body>
     <header>
       <div class="brand"><img src="/stad.svg" alt="" width="34" />Stad</div>
+      <button id="harbor" aria-label="Skärgård" title="Skärgård">
+        <i data-icon="Compass"></i><span>Skärgård</span>
+      </button>
       <div class="project">
         <i data-icon="FolderGit2"></i><strong id="projectName">three.js</strong
         ><span id="demoTag">Demo</span>
@@ -40,6 +43,18 @@
         <span><i data-icon="CodeXml"></i><b id="lines"></b> rader</span>
         <span><i data-icon="GitFork"></i><b id="edges"></b> beroenden</span>
       </div>
+      <div id="desk" class="panel">
+        <button id="health" title="Kodanalys" aria-label="Kodanalys">
+          <i data-icon="ChartNoAxesColumn"></i><span>Analys</span>
+        </button>
+        <button id="jobs" title="Agenter och bygglov" aria-label="Agenter och bygglov">
+          <i data-icon="HardHat"></i><span>Bygglov</span>
+        </button>
+        <button id="team" title="Mötesplats" aria-label="Mötesplats">
+          <i data-icon="Users"></i><span>Möte</span>
+        </button>
+      </div>
+      <div id="visitors"></div>
       <aside id="legend" class="panel">
         <button id="toggle" aria-expanded="true">
           <i data-icon="Layers"></i>Stadsdelar<i data-icon="ChevronDown"></i>
@@ -181,7 +196,7 @@ npm run stad -- /sökväg/till/repo</pre>
         <i data-icon="Search"></i
         ><input
           id="query"
-          placeholder="Sök fil eller mapp…"
+          placeholder="Sök fil, mapp eller funktion…"
           aria-label="Sök fil eller mapp"
           autocomplete="off"
           autofocus
@@ -196,7 +211,9 @@ npm run stad -- /sökväg/till/repo</pre>
       </div>
       <p>
         Varje hus är en fil. Fler rader ger högre hus och fler funktioner ger oftast bredare hus.
-        Färgen visar stadsdel. Fönster, tak och parker är dekoration.
+        Färgen visar stadsdel. Fasaden speglar språket. Med LCOV visar andelen tända fönster
+        ungefärlig radtäckning. Utan mätning är fönstren dekorativa. Rost markerar hög komplexitet
+        eller en importcykel.
       </p>
       <p>
         Dra för att rotera, skrolla för att zooma och dra med höger musknapp för att panorera. På en
@@ -204,12 +221,17 @@ npm run stad -- /sökväg/till/repo</pre>
       </p>
       <p>
         Klicka på ett hus eller sök med <kbd>/</kbd>. I vyn Beroenden går ljuspunkterna från en fil
-        till de filer den importerar. Bara relativa importer inom urvalet visas.
+        till de filer den importerar. Kopplingarna gäller de filer som kunde matchas i urvalet.
         <kbd>Esc</kbd> rensar markeringen.
       </p>
       <p>
-        Öppna en mapp med JavaScript eller TypeScript. Analysen sker i din webbläsare. Filinnehållet
-        skickas ingenstans. Högst 800 filer på upp till 512 KiB vardera analyseras.
+        Kompassknappen öppnar Skärgård. Kranar visar en push de senaste 14 dagarna och skog visar
+        över 180 dagars vila. Välj ön Kajen för att se exempel på agentaktivitet.
+      </p>
+      <p>
+        Öppna en mapp med JS, TS, Vue, Svelte, C#, Python, Rust, Java, Go eller SQL. Analysen sker i
+        din webbläsare. Filinnehållet skickas ingenstans. Högst 800 filer på upp till 512 KiB
+        vardera analyseras.
       </p>
       <p>
         Välj <strong>Trafik</strong> för att se en inspelad CPU-profil. För ett eget projekt kan du
@@ -230,6 +252,141 @@ npm run stad -- /sökväg/till/repo</pre>
         <code>npm run stad -- /sökväg/till/repo</code> i en lokal kopia av Stad.
       </p>
       <button id="demo" class="primary"><i data-icon="RotateCcw"></i>Visa demostaden</button>
+    </dialog>
+    <dialog id="atlas" aria-label="Skärgård">
+      <canvas id="ocean" aria-label="Skärgård i 3D"></canvas>
+      <div id="pins"></div>
+      <div id="chartTop" class="row">
+        <div class="chartTitle panel">
+          <i data-icon="Compass"></i>
+          <div>
+            <h2>Skärgård</h2>
+            <small id="chartSummary"></small>
+          </div>
+        </div>
+        <div class="spacer"></div>
+        <button
+          id="night"
+          class="panel square"
+          aria-pressed="false"
+          aria-label="Växla dag och natt"
+        >
+          <i data-icon="Moon"></i>
+        </button>
+        <button id="homeMap" class="panel square" aria-label="Centrera kartan">
+          <i data-icon="Scan"></i>
+        </button>
+        <button id="leave" class="square panel" aria-label="Tillbaka till staden">
+          <i data-icon="X"></i>
+        </button>
+      </div>
+      <div id="chartBase">
+        <div id="islandInfo" class="panel" hidden></div>
+        <div id="chartMessage" role="status"></div>
+        <div class="row panel" id="chartTools">
+          <button id="directory"><i data-icon="Search"></i>Alla öar</button>
+          <button id="importAtlas" class="primary">
+            <i data-icon="FolderOpen"></i>Öppna karta
+          </button>
+          <button id="github"><i data-icon="GitBranch"></i>GitHub</button>
+        </div>
+      </div>
+      <input id="mapFile" type="file" hidden />
+    </dialog>
+    <dialog id="places">
+      <div class="row">
+        <h2>Alla öar</h2>
+        <button class="close square" aria-label="Stäng"><i data-icon="X"></i></button>
+      </div>
+      <input
+        id="islandQuery"
+        class="field"
+        placeholder="Sök på projektnamn, språk eller paket"
+        aria-label="Sök ö"
+        autocomplete="off"
+      />
+      <div id="islandList" class="scroll"></div>
+    </dialog>
+    <dialog id="source">
+      <div class="row">
+        <h2>GitHub</h2>
+        <button class="close square" aria-label="Stäng"><i data-icon="X"></i></button>
+      </div>
+      <p id="repoNote">
+        Skapa en karta över dina publika och privata GitHub-repon i en lokal kopia av Stad med Node
+        24 och GitHub CLI.
+      </p>
+      <pre>
+npm ci
+npm run atlas -- --login --activity</pre>
+      <p>
+        Välj <strong>Öppna karta</strong> och hämta din .stad-fil från hemmappen. Den innehåller
+        privat metadata. Filen läses på enheten.
+      </p>
+      <button class="primary" id="repoConnect">Visa mina repon</button>
+      <div id="repoList" class="scroll"></div>
+    </dialog>
+    <dialog id="analysis">
+      <div class="row">
+        <h2>Kodanalys</h2>
+        <button class="close square" aria-label="Stäng"><i data-icon="X"></i></button>
+      </div>
+      <p id="riskSummary"></p>
+      <button class="primary" id="loadCoverage">Läs in lcov.info</button>
+      <input id="coverage" type="file" hidden />
+      <div class="tabs row" id="filters">
+        <button>Komplexitet</button><button>Cykler</button><button>Utan importörer</button
+        ><button>Test</button>
+      </div>
+      <p id="explanation"></p>
+      <div class="scroll" id="riskList"></div>
+    </dialog>
+    <dialog id="activity">
+      <div class="row">
+        <h2>Agenter och bygglov</h2>
+        <button class="close square" aria-label="Stäng"><i data-icon="X"></i></button>
+      </div>
+      <p id="activitySummary"></p>
+      <div class="scroll" id="workList"></div>
+      <p>
+        Öppna JSON från en Factory-tråd, en pull request eller GitHub Actions. Lokalt kan du koppla
+        en tråd via STAD_FACTORY_URL.
+      </p>
+      <button class="primary" id="loadJobs">Öppna händelser</button>
+      <input type="file" id="jobFile" hidden />
+    </dialog>
+    <dialog id="meeting">
+      <div class="row">
+        <h2>Mötesplats</h2>
+        <button class="close square" aria-label="Stäng"><i data-icon="X"></i></button>
+      </div>
+      <p id="roomHelp"></p>
+      <form class="row" id="join">
+        <input
+          class="field"
+          required
+          id="alias"
+          maxlength="24"
+          placeholder="Ditt namn"
+          aria-label="Ditt namn"
+        /><button class="primary">Anslut</button>
+      </form>
+      <div id="chat" hidden>
+        <p id="people"></p>
+        <div class="scroll" id="messages" role="log"></div>
+        <form class="row" id="say">
+          <input
+            class="field"
+            required
+            id="line"
+            maxlength="240"
+            autocomplete="off"
+            placeholder="Skriv ett meddelande"
+            aria-label="Meddelande"
+          /><button class="primary">Skicka</button>
+        </form>
+        <button id="disconnect">Lämna mötet</button>
+      </div>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -1,0 +1,389 @@
+#harbor {
+  color: var(--mint);
+  background: #43caa214;
+  height: 38px;
+  gap: 6px;
+  font-size: 13px;
+  border: 1px solid #43dec936;
+}
+#desk {
+  position: absolute;
+  display: flex;
+  left: var(--gap);
+  top: calc(var(--gap) + 32px);
+  padding: 4px;
+}
+#desk button {
+  height: 33px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: #c9d6e5;
+  gap: 6px;
+}
+#desk [data-live],
+#desk [aria-pressed='true'] {
+  color: var(--mint);
+}
+#desk [data-error] {
+  color: #ff846f;
+}
+#atlas {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  background: #0e4866;
+}
+#pins,
+#visitors {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.pin,
+#visitors span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  max-width: 134px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: auto;
+  font-size: 13px;
+  font-weight: 620;
+  letter-spacing: -0.2px;
+  border-radius: 8px;
+  padding: 6px 11px;
+  background: #0b1528f0;
+  box-shadow: 0 4px 12px #0226334d;
+  border: 1px solid #fff3;
+}
+.pin::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: var(--tone);
+}
+.pin:hover,
+.pin:focus-visible {
+  border-color: var(--tone);
+  background: #173449;
+}
+#chartTop {
+  position: absolute;
+  top: var(--gap);
+  left: var(--gap);
+  right: var(--gap);
+}
+.chartTitle {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 17px;
+}
+.chartTitle svg {
+  width: 26px;
+  height: 26px;
+  color: var(--mint);
+}
+.chartTitle small,
+#islandInfo small {
+  color: #abc5d5;
+  font-size: 12px;
+}
+#chartTop button {
+  width: 40px;
+  height: 40px;
+  color: white;
+}
+#night[aria-pressed='true'] {
+  color: var(--mint);
+  background: #143855;
+}
+#chartBase {
+  position: absolute;
+  bottom: max(var(--gap), env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  pointer-events: none;
+}
+#chartBase .panel {
+  pointer-events: auto;
+}
+#chartTools {
+  padding: 6px;
+  gap: 4px;
+}
+#chartTools button {
+  height: 41px;
+  font-size: 13px;
+}
+#chartMessage {
+  font-size: 13px;
+  text-shadow: 0 1px 5px #052434;
+  background: #0b152899;
+  border-radius: 24px;
+  padding: 6px 12px;
+}
+#chartMessage:empty {
+  display: none;
+}
+#islandInfo {
+  width: min(390px, 94vw);
+  padding: 13px 17px;
+  max-height: 46dvh;
+  overflow: auto;
+}
+#islandInfo p {
+  margin: 5px 0 11px;
+  font-size: 13px;
+}
+#islandInfo .close {
+  font-size: 22px;
+}
+.siblings {
+  overflow: auto;
+  display: flex;
+  gap: 6px;
+  margin: 6px 0 11px;
+  scrollbar-width: thin;
+}
+.siblings button,
+.tabs button {
+  background: #ffffff0b;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+#enterCity {
+  width: 100%;
+}
+.scroll {
+  overflow: auto;
+  max-height: 44dvh;
+  margin: 12px 0;
+  scrollbar-width: thin;
+}
+.field {
+  background: #ffffff0c;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  width: 100%;
+  padding: 10px;
+  min-width: 0;
+  font-size: 16px;
+}
+#islandQuery {
+  margin-top: 14px;
+}
+.tabs {
+  gap: 4px;
+  margin: 16px 0 0;
+  flex-wrap: wrap;
+}
+.tabs [aria-pressed='true'] {
+  color: var(--mint);
+  background: #62efd117;
+}
+#analysis p,
+#activity p {
+  font-size: 13px;
+}
+#chartTools button:hover:not(.primary),
+#chartTop button:hover {
+  background: #1d344c;
+}
+#messages p {
+  margin: 8px 0;
+}
+#disconnect {
+  margin: 12px auto 0;
+  height: 32px;
+}
+#visitors span {
+  pointer-events: none;
+  font-size: 11px;
+  padding: 3px 6px;
+}
+#chartSummary {
+  display: block;
+  max-width: 38vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#status {
+  z-index: 4;
+}
+#workList .file {
+  align-items: flex-start;
+}
+#workList .path {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1180px) {
+  #harbor span {
+    display: none;
+  }
+  #harbor {
+    width: 38px;
+  }
+  #search {
+    width: min(15vw, 180px);
+  }
+}
+@media (max-width: 960px) {
+  header {
+    gap: 6px;
+  }
+  #search {
+    width: 36px;
+  }
+  #search span,
+  #search kbd {
+    display: none;
+  }
+}
+@media (max-width: 850px) {
+  #desk {
+    left: 50%;
+    transform: translateX(-50%);
+    top: calc(var(--gap) + 27px);
+    padding: 3px;
+  }
+  #desk button {
+    padding: 0 9px;
+  }
+  #harbor {
+    width: 34px;
+    height: 34px;
+  }
+  header {
+    gap: 2px;
+  }
+  main:has(#trafficInfo:not([hidden])) #desk {
+    display: none;
+  }
+  .walking #desk {
+    top: calc(var(--gap) + 42px);
+  }
+}
+@media (max-width: 520px) {
+  .brand {
+    font-size: 0;
+    gap: 0;
+    margin-right: 5px;
+  }
+  .project strong {
+    max-width: 23vw;
+  }
+  #chartTools button {
+    font-size: 12px;
+    padding: 0 9px;
+    gap: 6px;
+  }
+  #chartTools {
+    gap: 0;
+    padding: 5px;
+  }
+  #chartMessage {
+    font-size: 12px;
+  }
+  #chartTop {
+    gap: 6px;
+  }
+  .chartTitle {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .pin {
+    max-width: 123px;
+    font-size: 12px;
+  }
+  #islandInfo {
+    max-height: 42dvh;
+  }
+}
+@media (max-width: 370px) {
+  #chartTools svg {
+    display: none;
+  }
+  #chartTop .square {
+    width: 34px;
+  }
+  .chartTitle svg {
+    display: none;
+  }
+}
+@media (max-height: 550px) {
+  #desk span {
+    display: none;
+  }
+  #desk button {
+    padding: 0 7px;
+  }
+  #chartMessage {
+    display: none;
+  }
+  #desk {
+    left: var(--gap);
+    transform: none;
+  }
+}
+summary {
+  cursor: pointer;
+  color: var(--mint);
+  padding: 10px 0;
+  font-size: 13px;
+}
+.symbol[aria-pressed='true'] {
+  color: #ffdc79;
+  background: #ffca5614;
+}
+#workList details {
+  border-bottom: 1px solid var(--line);
+}
+#workList summary {
+  color: #dbe4fa;
+}
+#workList summary small {
+  flex: none;
+}
+#workList .dot {
+  margin-top: 4px;
+}
+#results small {
+  max-width: 38%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#workList summary.file {
+  display: flex;
+  align-items: center;
+}
+#workList summary.file::after {
+  content: '⌄';
+  color: #7d9bb4;
+}
+#workList .dot {
+  margin: 0;
+}
+#workList summary.file {
+  gap: 9px;
+}

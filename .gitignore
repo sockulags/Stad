@@ -4,3 +4,7 @@ public/demo.json
 .env*
 *.log
 .DS_Store
+
+*.stad
+*.cpuprofile
+/public/stad.json

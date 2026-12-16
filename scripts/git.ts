@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { basename, join, resolve } from 'node:path'
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
-import { digest, accept, limit, maxBytes } from './source.ts'
-import { parseFile, linkFile } from '../src/analyze.ts'
+import { digest, limit, maxBytes } from './source.ts'
+import { selected as accept, configFile } from '../src/metrics.ts'
+import { linkProject } from '../src/project.ts'
+import { parseFile } from '../src/analyze.ts'
 import type { Building } from '../src/model.ts'
 import type { Chronicle, Revision } from '../src/history.ts'
 
@@ -10,9 +12,20 @@ type Entry = { path: string; key: string; size: number }
 function parse(path: string, content: Buffer) {
   // Git can check out platform-specific line endings.
   const text = content.toString('utf8').replaceAll('\r\n', '\n')
+  if (configFile.test(path)) return text
   return { ...parseFile(path, text), digest: digest(text) }
 }
 
+function link(entries: Entry[], get: (e: Entry) => Building | string) {
+  const files: Building[] = [],
+    configs = new Map<string, string>()
+  for (const entry of entries) {
+    const value = get(entry)
+    if (typeof value === 'string') configs.set(entry.path, value)
+    else files.push(value)
+  }
+  return linkProject(files, configs).files
+}
 export function repository(directory: string, count = 24) {
   const root = realpathSync(directory)
   function git(args: string[], input?: string) {
@@ -30,8 +43,8 @@ export function repository(directory: string, count = 24) {
   }
   if (realpathSync(git(['rev-parse', '--show-toplevel']).toString().trimEnd()) !== root)
     throw Error('Välj rotmappen i ett Git-repo.')
-  const tracked = new Map<string, Building>()
-  const local = new Map<string, { key: string; parsed: Building }>()
+  const tracked = new Map<string, Building | string>()
+  const local = new Map<string, { key: string; parsed: Building | string }>()
   let commits: Revision[] = []
   let cached: { history: Chronicle; tag: string } | undefined
 
@@ -52,7 +65,7 @@ export function repository(directory: string, count = 24) {
       .filter((e) => e.size <= maxBytes)
       .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
       .slice(0, limit)
-    const paths = new Set(selected.map((e) => e.path))
+
     const keyOf = (e: Entry) => e.key + ' ' + e.path
     // Read only previously unseen blobs, bounded batches, no worktree checkouts.
     const pending = selected.filter((e) => !tracked.has(keyOf(e)))
@@ -72,13 +85,13 @@ export function repository(directory: string, count = 24) {
         offset = header + 2 + entry.size
       }
     }
-    const files = selected.map((e) => linkFile(tracked.get(keyOf(e))!, paths))
+    const files = link(selected, (e) => tracked.get(keyOf(e))!)
     return {
       id,
       title: (title || 'Utan rubrik').slice(0, 180),
       date,
       files,
-      skipped: all.length - files.length,
+      skipped: all.length - selected.length,
     }
   }
 
@@ -121,10 +134,10 @@ export function repository(directory: string, count = 24) {
     if (cached?.tag === tag) return cached
     const paths = new Set(entries.map((e) => e.path))
     for (const path of local.keys()) if (!paths.has(path)) local.delete(path)
-    const files = entries.map(({ path, key }) => {
+    const files = link(entries, ({ path, key }) => {
       if (local.get(path)?.key !== key)
         local.set(path, { key, parsed: parse(path, readFileSync(join(root, path))) })
-      return linkFile(local.get(path)!.parsed, paths)
+      return local.get(path)!.parsed
     })
     const current = {
       id: 'live',

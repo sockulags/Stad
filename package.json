@@ -1,6 +1,6 @@
 {
   "name": "stad",
-  "version": "0.2.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Din kodbas som en levande 3D-stad",
   "type": "module",
@@ -14,7 +14,10 @@
     "stad": "node scripts/stad.ts",
     "prestad": "npm run build",
     "releases": "node scripts/releases.ts",
-    "profile": "npm run demo && node scripts/profile.ts"
+    "profile": "npm run demo && node scripts/profile.ts",
+    "atlas": "node scripts/atlas.ts",
+    "room": "node scripts/room.ts",
+    "preroom": "npm run build"
   },
   "engines": {
     "node": ">=22.18"
@@ -23,6 +26,8 @@
     "@babel/parser": "^7.29.20",
     "@fontsource-variable/inter": "^5.3.2",
     "@fontsource/jetbrains-mono": "^5.3.1",
+    "fflate": "^0.8.4",
+    "jsonc-parser": "^3.3.1",
     "lucide": "^1.93.0",
     "three": "^0.187.0"
   },

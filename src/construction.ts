@@ -5,10 +5,9 @@ import type { Lot } from './layout.ts'
 
 // A tower crane is assembled from a single batch of steel members. The jib
 // turns on its bearing and the hook stays vertical beneath the trolley.
-function crane(lot: Lot, elevation: number) {
+export function crane(lot: Lot, elevation: number, gold = 0xffb52b) {
   const rig = new T.Group()
   const pieces: { matrix: T.Matrix4; color: T.Color }[] = []
-  const gold = 0xffb52b
   function box(
     x: number,
     y: number,

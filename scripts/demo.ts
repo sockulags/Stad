@@ -1,4 +1,6 @@
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs'
+import { markGraph } from '../src/metrics.ts'
+import { project } from '../src/project.ts'
 import { analyze } from '../src/analyze.ts'
 import type { City } from '../src/model.ts'
 
@@ -16,6 +18,7 @@ const paths = new Set(
 const files = [...paths].map((path) => analyze(path, readFileSync(root + path, 'utf8'), paths))
 if (!files.length || files.some((f) => f.functions === null))
   throw Error('Kontrollera Three.js-källan')
+markGraph(files)
 const demo: City = { name: 'three.js', files, skipped: 0, demo: true }
 mkdirSync('public', { recursive: true })
 writeFileSync('public/demo.json', JSON.stringify(demo))
@@ -26,3 +29,11 @@ console.log(
   files.flatMap((f) => f.imports).length,
   'lokala beroenden',
 )
+
+const local = new Map(
+  readdirSync('src')
+    .filter((p) => p.endsWith('.ts'))
+    .map((p) => ['src/' + p, readFileSync('src/' + p, 'utf8')]),
+)
+local.set('package.json', readFileSync('package.json', 'utf8'))
+writeFileSync('public/stad.json', JSON.stringify(project('Stad', local)))

@@ -89,13 +89,11 @@ test(
       ],
       samples: [2, 2],
     }
-    await page
-      .locator('#cpu')
-      .setInputFiles({
-        name: 'sample.cpuprofile',
-        mimeType: 'application/json',
-        buffer: Buffer.from(JSON.stringify(sample)),
-      })
+    await page.locator('#cpu').setInputFiles({
+      name: 'sample.cpuprofile',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(sample)),
+    })
     await page.waitForSelector('#trafficInfo')
     assert.equal(await page.innerText('#trafficSummary'), 'CPU-profil · 1 filpar')
     for (const request of requests) {
@@ -145,6 +143,81 @@ test(
     await page.click('#endHistory')
     await page.click('#history')
     await page.waitForSelector('#timeline')
+    assert.deepEqual(errors, [])
+  },
+)
+
+test(
+  'open a mobile archipelago, inspect functions and bring two guests to a room',
+  { timeout: 110000 },
+  async (t) => {
+    const { room } = await import('../scripts/room.ts')
+    const { server, key } = await room()
+    t.after(() => server.close())
+    const base = server.resolvedUrls.local[0]
+    assert.equal((await fetch(base + '__room', { method: 'POST' })).status, 403)
+    const browser = await chromium.launch({
+      ...(process.env.CHROME_PATH
+        ? { executablePath: process.env.CHROME_PATH }
+        : { channel: 'chrome' }),
+      args: ['--enable-unsafe-swiftshader'],
+    })
+    t.after(() => browser.close())
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      reducedMotion: 'reduce',
+    })
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('console', (e) => {
+      if (e.type() === 'error') errors.push(e.text())
+    })
+    await page.goto(base + '#skargard')
+    await page.waitForSelector('#pins .pin')
+    await page.click('#night')
+    await page.click('#directory')
+    await page.fill('#islandQuery', 'Kajen')
+    await page.click('#islandList button')
+    await page.click('#enterCity')
+    await page.click('#jobs')
+    assert.equal(await page.locator('#workList summary').count(), 4)
+    await page.keyboard.press('Escape')
+    await page.click('#health')
+    await page.click('#filters button:nth-child(2)')
+    assert.equal(await page.locator('#riskList button').count(), 2)
+    await page.click('#riskList button')
+    await page.click('#detail summary')
+    await page.click('#detail .symbol')
+    assert.equal(await page.locator('#detail .symbol[aria-pressed=true]').count(), 1)
+    await page.keyboard.press('Escape')
+    const other = await browser.newPage({
+      viewport: { width: 420, height: 740 },
+      reducedMotion: 'reduce',
+    })
+    other.on('pageerror', (e) => errors.push(e.message))
+    for (const [p, name] of [
+      [page, 'Ada'],
+      [other, 'Bo'],
+    ]) {
+      await p.goto(base + '?meet=1#rum=' + key)
+      await p.waitForFunction(() => document.querySelector('#count').textContent === '108')
+      await p.click('#team')
+      await p.fill('#alias', name)
+      await p.click('#join button')
+    }
+    await page.waitForFunction(() => document.querySelector('#people').textContent.includes('Bo'))
+    await other.fill('#line', 'Vi ses på gatan!')
+    await other.click('#say button')
+    await page.waitForSelector('#messages p')
+    assert.ok((await page.innerText('#messages')).includes('Vi ses på gatan!'))
+    await other.keyboard.press('Escape')
+    await other.click('#walk')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('#visitors span')
+    assert.equal(await page.innerText('#visitors span'), 'Bo')
+    await other.click('#team')
+    await other.click('#disconnect')
+    await page.waitForSelector('#visitors span', { state: 'detached' })
     assert.deepEqual(errors, [])
   },
 )

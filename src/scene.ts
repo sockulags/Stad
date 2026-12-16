@@ -2,6 +2,10 @@ import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { layout, road, type Lot } from './layout.ts'
 import type { District } from './model.ts'
+import type { Guest } from './presence.ts'
+import { visitors } from './guests.ts'
+import { workSites } from './worksites.ts'
+import type { Task } from './events.ts'
 import { Walker } from './walk.ts'
 import { towers } from './facade.ts'
 import { construction, transition } from './construction.ts'
@@ -87,9 +91,13 @@ function connections(pairs: [Lot, Lot][], group: T.Group, weights?: number[]) {
 export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb: Callbacks) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true })
   const scene = new T.Scene()
+  const guests = visitors(scene, document.getElementById('visitors')!)
   const world = new T.Group(),
     arcs = new T.Group()
-  scene.add(world, arcs, new T.HemisphereLight(0xeeffff, 0x535f89, 1.58))
+  const jobs = new T.Group(),
+    floor = new T.Group()
+  let animateJobs: ReturnType<typeof workSites>
+  scene.add(world, arcs, jobs, floor, new T.HemisphereLight(0xeeffff, 0x535f89, 1.58))
   const sun = new T.DirectionalLight(0xfff6e5, 2.1)
   sun.position.set(-4, 9, 4)
   scene.add(sun)
@@ -284,6 +292,7 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
   function select(next: Selection, move = false) {
     state = next
     dispose(arcs)
+    dispose(floor)
     updateArcs = undefined
     related = new Set()
     const pairs: [Lot, Lot][] = []
@@ -450,6 +459,7 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
   }
   function render(now: number) {
     frame = requestAnimationFrame(render)
+    if (document.getElementById('atlas')?.hasAttribute('open')) return
     const dt = Math.min(0.1, (now - last) / 1000)
     last = now
     if (flight) {
@@ -472,9 +482,11 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
       dirty = true
       if (!animate(now)) animate = undefined
     }
-    if (!dirty && (!updateArcs || reduce.matches)) return
+    if (!dirty && ((!updateArcs && !animateJobs && !guests.active()) || reduce.matches)) return
+    animateJobs?.(reduce.matches ? 0 : now)
     updateArcs?.(now)
     if (!walking) positionLabels()
+    guests.render(walking ? walker.camera : camera, width, height, dt, now, reduce.matches)
     renderer.render(scene, walking ? walker.camera : camera)
     dirty = false
   }
@@ -486,6 +498,38 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
   observer.observe(canvas)
   frame = requestAnimationFrame(render)
   return {
+    pose() {
+      const { x, z } = walker.camera.position
+      return { x, z, yaw: walker.camera.rotation.y, walk: walking }
+    },
+    others(peers: Guest[]) {
+      guests.update(peers)
+      dirty = true
+    },
+    activity(items: Task[]) {
+      dispose(jobs)
+      animateJobs = workSites(items, jobs, blocks, byPath)
+      dirty = true
+    },
+    focusLine(path: string, line: number) {
+      const l = byPath.get(path)
+      if (!l) return
+      dispose(floor)
+      const y = l.h * T.MathUtils.clamp((line - 0.5) / Math.max(1, l.file.lines), 0.04, 0.98)
+      const band = new T.Mesh(
+        new T.BoxGeometry(l.w + 0.1, 0.102, l.w + 0.1),
+        new T.MeshBasicMaterial({
+          color: 0xffdf64,
+          depthTest: false,
+          transparent: true,
+          opacity: 0.94,
+        }),
+      )
+      band.position.set(l.x, y, l.z)
+      band.renderOrder = 8
+      floor.add(band)
+      focus(band.position.clone(), span / 4.5)
+    },
     walk,
     keys: walker.keys,
     show,
@@ -502,6 +546,8 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
       controls.dispose()
       dispose(arcs)
       dispose(world)
+      dispose(floor)
+      dispose(jobs)
       renderer.dispose()
     },
   }

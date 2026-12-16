@@ -1,8 +1,9 @@
 import { parse } from '@babel/parser'
 import type { Node } from '@babel/types'
-import { parent, type Building } from './model.ts'
+import { lineCount, scan } from './languages.ts'
+import { parent, type Building, type SymbolInfo } from './model.ts'
 
-function resolve(path: string, ref: string, paths: Set<string>) {
+export function resolve(path: string, ref: string, paths: Set<string>) {
   if (!ref.startsWith('.')) return
   const parts = parent(path).split('/').filter(Boolean)
   for (const seg of ref.split('/')) {
@@ -28,13 +29,49 @@ function resolve(path: string, ref: string, paths: Set<string>) {
 }
 
 export function parseFile(path: string, source: string): Building {
-  const lines = source ? source.split(/\r\n?|\n/).length - Number(/[\r\n]$/.test(source)) : 0
+  const lines = lineCount(source)
+  let ts = false
+  if (/\.(vue|svelte)$/i.test(path)) {
+    const tags = [...source.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+    ts = tags.some((t) => /lang=["']ts/.test(t[1]))
+    const fragments = tags.map((t) => t[2])
+    source = source.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (m) => m.replace(/[^\n]/g, ' '))
+    let offset = 0
+    source = tags
+      .map((t, i) => {
+        const start = t.index! + t[0].indexOf('>') + 1
+        const gap = source.slice(offset, start).replace(/[^\n]/g, ' ')
+        offset = start + t[2].length
+        return gap + fragments[i]
+      })
+      .join(';')
+  } else if (!/\.[cm]?[jt]sx?$/i.test(path)) return scan(path, source)
+  const symbols: SymbolInfo[] = []
+  let complexity = 1
   const imports = new Set<string>()
   let functions = 0
   const add = (value: string) => {
-    if (value.startsWith('.')) imports.add(value)
+    imports.add(value)
   }
-  function visit(node: Node) {
+  function visit(node: Node, owner?: SymbolInfo, parent?: Node) {
+    if (
+      [
+        'IfStatement',
+        'ForStatement',
+        'WhileStatement',
+        'DoWhileStatement',
+        'ForInStatement',
+        'ForOfStatement',
+        'CatchClause',
+        'ConditionalExpression',
+        'LogicalExpression',
+        'AssignmentPattern',
+      ].includes(node.type) ||
+      (node.type === 'SwitchCase' && node.test)
+    ) {
+      complexity++
+      if (owner) owner.complexity++
+    }
     switch (node.type) {
       case 'FunctionDeclaration':
       case 'FunctionExpression':
@@ -43,6 +80,19 @@ export function parseFile(path: string, source: string): Building {
       case 'ClassPrivateMethod':
       case 'ObjectMethod':
         functions++
+        {
+          const key =
+            ('id' in node && node.id) ||
+            ('key' in node && node.key) ||
+            (parent && 'id' in parent && parent.id) ||
+            (parent && 'key' in parent && parent.key)
+          owner = {
+            name: key && 'name' in key && typeof key.name === 'string' ? key.name : 'Anonym',
+            line: node.loc?.start.line ?? 1,
+            complexity: 1,
+          }
+          symbols.push(owner)
+        }
         break
       case 'ImportDeclaration':
       case 'ExportNamedDeclaration':
@@ -63,8 +113,8 @@ export function parseFile(path: string, source: string): Building {
     }
     for (const value of Object.values(node)) {
       if (Array.isArray(value)) {
-        for (const child of value) if (child?.type) visit(child)
-      } else if (value?.type) visit(value)
+        for (const child of value) if (child?.type) visit(child, owner, node)
+      } else if (value?.type) visit(value, owner, node)
     }
   }
   try {
@@ -73,7 +123,7 @@ export function parseFile(path: string, source: string): Building {
         sourceType: 'unambiguous',
         plugins: [
           'decorators-legacy',
-          ...(/\.[cm]?tsx?$/.test(path) ? ['typescript' as const] : []),
+          ...(ts || /\.[cm]?tsx?$/.test(path) ? ['typescript' as const] : []),
           ...(/\.[cm]?jsx?$|\.tsx$/.test(path) ? ['jsx' as const] : []),
         ],
       }).program,
@@ -81,7 +131,7 @@ export function parseFile(path: string, source: string): Building {
   } catch {
     return { path, lines, functions: null, imports: [] }
   }
-  return { path, lines, functions, imports: [...imports].sort() }
+  return { path, lines, functions, complexity, symbols, imports: [...imports].sort() }
 }
 
 // A path can become resolvable even if the importing file hasn't changed.

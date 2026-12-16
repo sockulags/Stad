@@ -2,9 +2,9 @@
 
 [![Check Stad](https://github.com/sockulags/Stad/actions/workflows/check.yml/badge.svg)](https://github.com/sockulags/Stad/actions/workflows/check.yml)
 
-Promenera i din kodbas. Stad bygger en 3D-stad av JavaScript och TypeScript. Varje hus är en fil. Följ projektet genom Git-historiken, mät trafik med en CPU-profil eller se hur husen växer när du sparar kod.
+Promenera i din kodbas. Varje repo blir en ö, varje mapp en stadsdel och varje fil ett hus. Följ projektet genom Git-historiken, mät trafik med en CPU-profil eller möt en kollega på gatunivå.
 
-![Demostaden med trafik mellan byggnader i Three.js](docs/trafik.png)
+![Skärgården med Stad och sex exempelprojekt](docs/skargard.png)
 
 ## Kom igång
 
@@ -25,6 +25,56 @@ npm run dev
 4. Välj **Öppna mapp** för att läsa ett eget projekt. Under frågetecknet kan du återvända till demostaden.
 
 I översiktsvyn roterar du med vänster musknapp, panorerar med höger och zoomar med hjulet. På pekskärm använder du två fingrar för att panorera och zooma. Esc rensar markeringen eller lämnar gatunivån.
+
+## Skärgård och GitHub
+
+Tryck på kompassen eller öppna sidan med `#skargard`. Där finns en ö byggd av Stad självt samt sex exempelöar. Kajen har exempel på testtäckning, bygglov och agentjobb. Dra för att rotera, zooma med hjulet eller två fingrar och byt mellan dag och natt med månen. **Alla öar** söker på namn, språk och paket.
+
+Varje ö är ett repo. Översikten visar upp till 21 av de största filerna på varje ö. Tryck på ön och välj **Flyg till staden** för hela det analyserade urvalet. Grannöar med gemensamma paket har broar. På ön listas även avlägsna projekt med samma paket. En kran betyder push de senaste 14 dagarna. Mer skog betyder minst ett halvårs vila.
+
+### Din egen karta
+
+Använd [GitHub CLI](https://cli.github.com/) på datorn. GitHub-inloggningen sker i CLI. GitHub-nycklar ska aldrig skrivas in på webbsidan.
+
+~~~sh
+gh auth login
+npm run stad -- .
+~~~
+
+Välj **Skärgård → GitHub → Visa mina repon** och tryck på ett namn. Varje val lägger till en ö från ditt konto, även från privata repon som inloggningen har åtkomst till. För ett portabelt urval kan du i stället köra följande.
+
+~~~sh
+npm run atlas -- app api --activity
+~~~
+
+Ersätt `app api` med dina reponamn. Utelämna namnen för alla repon som ägs av kontot. `--login` kan användas för att logga in innan export. `--activity` läser även de senaste fem uppdaterade pull requests med högst 100 filer per förslag och fem Actions-körningar per projekt, när behörigheterna medger det. Stora konton kan behöva delas upp på grund av GitHubs API-gränser.
+
+Kartan sparas som `<användarnamn>.stad` i hemmappen. Ange miljövariabeln `STAD_OUTPUT` för en annan sökväg. En befintlig fil skrivs aldrig över. På mobilen sparar du filen i Filer och väljer **Skärgård → Öppna karta**. Kartan är en ögonblicksbild och finns i fliken tills sidan laddas om. Importen stöder upp till 1 000 repon, 25 MiB komprimerat och 80 MiB uppackat.
+
+**Hantera filen som privat.** Den är komprimerad och okrypterad. Den innehåller bland annat projektnamn, sökvägar, funktionsnamn, statistik och beroenden. Med aktivitet kan även aktörsnamn, filnamn och PR-rubriker följa med. Arkiven behandlas i minnet. Källfiler och GitHub-token behövs inte för att öppna kartan.
+
+## Analys och bygglov
+
+- Välj ett hus och öppna **Funktioner och metoder**. Klicka på en funktion för att markera startraden som ett gult våningsplan. Sökningen med `/` hittar även funktionsnamn.
+- **Analys** visar uppskattad cyklomatisk komplexitet, importcykler, filer utan kända importörer och uppmätt radtäckning. Komplexitet räknas som ett plus antalet vägval. Filvärdet gäller hela filen, inklusive dess funktioner. En importcykel eller filkomplexitet på minst 30 ger rost på fasaden. Startfiler och tester kan sakna importörer även om de används.
+- Ladda en `lcov.info` med **Läs in lcov.info** eller inkludera den i mappen. Andelen tända fönster motsvarar ungefär andelen körda rader med en DA-post. Täckningen visas i siffror i filvyn. Utan mätning är fönstren dekorativa.
+- **Bygglov** läser JSON med `events` från en Factory-tråd, PR-data, Actions-körningar eller en lista med uppgifter enligt exemplet nedan. Färgade bilar och kranar visar pågående arbete. Gula markörer visar öppna förslag, gröna visar sammanslagna förslag och röda markerar fel. Ett jobb utan matchande sökväg finns i listan. Högst 60 arbetsplatser och fem kranar visas samtidigt.
+
+~~~json
+[
+  { "actor": "Nova", "state": "work", "title": "Motor", "paths": ["src/main.ts"] },
+  { "actor": "CI", "state": "failed", "title": "Enhetstest", "paths": ["src/scene.ts"] }
+]
+~~~
+
+För att följa en tråd, sätt `STAD_FACTORY_URL` till den fullständiga, betrodda GET-adressen för tråden med `events` och ange vid behov `STAD_FACTORY_TOKEN` som miljövariabel för Bearer-autentisering. Kör `npm run stad -- /sökväg/till/projektet` och välj arbetsmappen. Servern hämtar tråden var sjunde sekund när fliken är synlig. En skrivuppgift ger en bil. Ändrade filer och radantal blir kända när agenten rapporterar dem. Meddelandetext skickas aldrig till webbläsaren.
+
+## Gå tillsammans
+
+Öppna **Möte** i två flikar i samma webbläsarprofil, välj ett namn i varje och anslut. Gå till **Gatunivå** för att synas i den andres stad. Öppna mötet igen för att chatta eller lämna.
+
+Kör `npm run room` för flera enheter på ett betrott lokalt nätverk. Öppna samma utskrivna nätverkslänk på enheterna. Alla laddar själva samma karta och väljer samma projekt. Servern delar enbart visningsnamn, position, riktning, ett kort kontrollvärde för kartan och chatten. Den använder HTTP utan kryptering och en slumpad rumsnyckel i länken. Alla med länken och tillgång till nätverket kan ansluta. Undvik känslig information. Servern behåller högst 50 meddelanden i minnet och rensar när rummet är tomt. Stoppa den med Ctrl+C.
+
 
 ## Spola genom historiken
 
@@ -69,16 +119,18 @@ Välj **Trafik** och sedan **Gatunivå**. I demot kommer trafiken från en inspe
 | Höjd | Fysiska rader inklusive kommentarer och tomrader. Skalan anpassas till den längsta filen. |
 | Bredd | Antalet funktionsimplementationer, med en liten variation per fil och ett tak vid 50 funktioner. |
 | Färg | Första mappen efter gemensam sökväg. Vid fler än åtta grupper slås de minsta ihop. |
-| Bågar i vyn Beroenden | Unika riktade, relativa importer mellan filer i urvalet, inklusive återexporter och vissa anrop till `require` och `import()` med strängliteraler. |
-| Fönster, parker, gator och antenner | Visuella detaljer. De mäter varken testtäckning eller aktivitet. |
+| Bågar i vyn Beroenden | Unika riktade beroenden mellan filer i urvalet, inklusive återexporter och vissa anrop till `require` och `import()` med strängliteraler. |
+| Fasader och tak | TypeScript har glasfasader, C# har pelare, Python takträdgårdar, Rust betong, JavaScript starka färger och SQL silor. |
 
-**Beroendeanalysen är statisk.** Bågarna visar möjliga beroenden, inklusive typimporter. De säger inget om anropsfrekvens. Externa paket, sökvägsalias och beräknade sökvägar ingår inte. Upplösningen av filändelser är en förenkling av Node och TypeScript.
+**Beroendeanalysen är statisk.** Bågarna visar möjliga beroenden, inklusive typimporter. De säger inget om anropsfrekvens. Relativa importer, enkla `paths`-alias och namngivna paket i monorepon matchas mot filer i urvalet. Upplösningen förenklar Node och TypeScript. Dynamiskt beräknade sökvägar och alla varianter av `extends` eller villkorliga exporter stöds inte.
+
+JS, TS, JSX, TSX och skript i Vue och Svelte analyseras med Babel. C#, Python, Rust, Go, Java och SQL läses med enklare språkspecifika regler. Resultaten för namn, importer och komplexitet är uppskattningar. Exempelvis kan en C#-import kopplas till samtliga filer i samma namnrymd.
 
 ## Lokal analys och gränser
 
-Med **Öppna mapp** läses valda filer i en Web Worker med Babel. Stad kör aldrig den analyserade koden, laddar inte upp filinnehållet och sparar inte projektet mellan sidladdningar. Öppna mappen på nytt efter ändringar. Även om webbläsaren använder ordet ”ladda upp” i mappdialogen får appen bara lokal läsåtkomst till urvalet.
+Med **Öppna mapp** läses valda filer i en Web Worker. Stad kör aldrig den analyserade koden, laddar inte upp filinnehållet och sparar inte projektet mellan sidladdningar. Öppna mappen på nytt efter ändringar. Även om webbläsaren använder ordet ”ladda upp” i mappdialogen får appen bara lokal läsåtkomst till urvalet.
 
-- Högst 800 stödda filer sorterade efter sökväg, högst 512 KiB per fil. Välj gärna en undermapp i större projekt.
+- Högst 800 filer och 512 KiB per fil. Mappval och GitHub-arkiv har dessutom en gräns på 32 MiB analyserat innehåll. Välj gärna en undermapp i större projekt.
 - Vanliga byggmappar, dolda mappar, deklarationsfiler, minifierade JS-filer och `node_modules` filtreras bort. De exakta filtren finns i [model.ts](src/model.ts).
 - Vid syntaxfel visas radantalet. Importer från filen och dess funktionsantal kan då inte beräknas.
 - Över 3 000 kopplingar i beroendevyn kräver ett mindre urval för att bågarna ska visas.
@@ -95,7 +147,7 @@ npm run preview
 
 Webbläsartestet använder installerad Google Chrome via Playwright. Ange `CHROME_PATH` för en annan Chromium-installation. GitHub Actions kör testerna och produktionsbygget på push och pull requests.
 
-Både dev-servern och bygget genererar `public/demo.json` med enbart metadata från Three.js. Den färdiga webbappen ligger i `dist/`. Den behöver ingen databas, API-nyckel eller egen backend.
+Både dev-servern och bygget genererar `public/demo.json` och `public/stad.json` med metadata från Three.js och Stad. Den färdiga webbappen ligger i `dist/`. Den behöver ingen databas, API-nyckel eller egen backend.
 
 
 ## Uppdatera demodata

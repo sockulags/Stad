@@ -25,16 +25,29 @@ function circuit(b: Block) {
   return path
 }
 
-export function trafficLights(group: T.Group, blocks: Block[], incoming: number[]) {
+export function trafficLights(
+  group: T.Group,
+  blocks: Block[],
+  incoming: number[],
+  fleet?: Map<number, string[]>,
+) {
   const max = Math.max(1, ...incoming)
   const streets = blocks
     .map((b, i) => {
       const curve = circuit(b)
       const length = curve.getLength()
-      const n = incoming[i]
-        ? Math.ceil((Math.min(25, length / 1.12) * Math.log1p(incoming[i])) / Math.log1p(max))
-        : 0
-      return { curve, n, length, color: new T.Color(b.district.color) }
+      const n = fleet
+        ? (fleet.get(b.district.id)?.length ?? 0)
+        : incoming[i]
+          ? Math.ceil((Math.min(25, length / 1.12) * Math.log1p(incoming[i])) / Math.log1p(max))
+          : 0
+      return {
+        curve,
+        n,
+        length,
+        agents: fleet?.get(b.district.id),
+        color: new T.Color(b.district.color),
+      }
     })
     .filter((s) => s.n)
   if (!streets.length) return
@@ -62,12 +75,18 @@ export function trafficLights(group: T.Group, blocks: Block[], incoming: number[
     matrix = new T.Matrix4()
   mesh.frustumCulled = false
   let index = 0
-  for (const { color, n } of streets)
+  for (const { color, n, agents } of streets)
     for (let i = 0; i < n; i++)
       for (const p of parts) {
         mesh.setColorAt(
           index++,
-          p[6] ? new T.Color(p[6]) : i % 3 === 0 ? new T.Color(0xe4f0ff) : color,
+          p[6]
+            ? new T.Color(p[6])
+            : agents
+              ? new T.Color(agents[i])
+              : i % 3 === 0
+                ? new T.Color(0xe4f0ff)
+                : color,
         )
       }
   group.add(mesh)

@@ -1,6 +1,12 @@
 import './style.css'
+import { language } from './languages.ts'
+import { selected, attachCoverage, markGraph } from './metrics.ts'
+import { tasks, type Task, actorColor } from './events.ts'
+import { meeting } from './meeting.ts'
+import { harbor } from './harbor.ts'
 import { profile, type Traffic } from './profile.ts'
 import './timeline.css'
+import './explore.css'
 import { timeline, type Recording } from './timeline.ts'
 import type { Chronicle } from './history.ts'
 import {
@@ -32,8 +38,14 @@ import {
   Play,
   ChevronUp,
   Activity,
+  Compass,
+  Users,
+  Moon,
+  GitBranch,
+  HardHat,
+  ChartNoAxesColumn,
 } from 'lucide'
-import { districts, excluded, supported, type City, type District, type Building } from './model.ts'
+import { districts, type City, type District, type Building } from './model.ts'
 import { createScene, type Selection } from './scene.ts'
 
 const icons = {
@@ -64,6 +76,12 @@ const icons = {
   Play,
   ChevronUp,
   Activity,
+  Compass,
+  Users,
+  Moon,
+  GitBranch,
+  HardHat,
+  ChartNoAxesColumn,
 }
 for (const el of document.querySelectorAll<HTMLElement>('[data-icon]')) {
   el.replaceWith(
@@ -162,6 +180,39 @@ function inspect(file: Building) {
   metric(file.functions, 'Funktioner')
   metric(file.imports.length, 'Importer')
   detail.append(metrics)
+  detail.append(
+    el(
+      'p',
+      [
+        language(file.path),
+        file.complexity ? 'Komplexitet ' + file.complexity : '',
+        file.coverage === undefined ? '' : Math.round(file.coverage * 100) + ' % radtäckning',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    ),
+  )
+  if (file.orphan) detail.append(el('p', 'Inga kända importörer i urvalet.'))
+  if (file.cycle) detail.append(el('p', 'Importcykel · ' + file.cycle.length + ' filer', 'changed'))
+  if (file.symbols?.length) {
+    const symbols = el('details')
+    symbols.append(el('summary', 'Funktioner och metoder · ' + file.symbols.length))
+    for (const sym of file.symbols) {
+      const b = el('button', '', 'symbol')
+      b.append(
+        el('span', sym.name, 'path'),
+        el('small', 'Rad ' + sym.line + ' · K ' + sym.complexity),
+      )
+      b.onclick = () => {
+        if (walking) setWalk(false)
+        scene?.focusLine(file.path, sym.line)
+        for (const btn of symbols.querySelectorAll('button'))
+          btn.setAttribute('aria-pressed', String(btn === b))
+      }
+      symbols.append(b)
+    }
+    detail.append(symbols)
+  }
   const change = lastRecording?.changes.find((c) => c.path === file.path)
   if (change)
     detail.append(
@@ -245,7 +296,7 @@ const compact = matchMedia('(max-width:850px), (max-height:600px)')
 compact.addEventListener('change', () => collapse(compact.matches))
 function show(city: City, recording?: Recording) {
   if (!recording && !city.files.length && !local) {
-    notify('Hittade inga läsbara JS- eller TS-filer.')
+    notify('Hittade inga läsbara källfiler.')
     return
   }
   if (!recording) {
@@ -259,13 +310,16 @@ function show(city: City, recording?: Recording) {
   lastRecording = recording
   setWalk(false)
   if (!keep) spin(false)
+  if (city.files.length && city.files[0].orphan === undefined) markGraph(city.files)
+  setMeeting(city)
   data = city
   groups = recording?.frame.map((b) => b.district) ?? districts(data.files)
   files = new Map(city.files.map((f) => [f.path, f]))
   colors = new Map(groups.flatMap((g) => g.items.map((f) => [f.path, g.color] as const)))
   get('projectName').textContent = city.name
-  get('demoTag').hidden = !city.demo && !local
-  get('demoTag').textContent = city.demo ? 'Demo' : recording && !recording.live ? 'Git' : 'Live'
+  get('demoTag').hidden = !city.demo && !city.sample && !local
+  get('demoTag').textContent =
+    city.demo || city.sample ? 'Demo' : recording && !recording.live ? 'Git' : 'Live'
   get('count').textContent = fmt(city.files.length)
   get('lines').textContent = fmt(city.files.reduce((n, f) => n + f.lines, 0))
   get('edges').textContent = fmt(city.files.reduce((n, f) => n + f.imports.length, 0))
@@ -281,6 +335,7 @@ function show(city: City, recording?: Recording) {
   )
   if (!keep) collapse(compact.matches)
   scene?.show(groups, recording)
+  showTasks(city.agentEvents ?? (recording?.live ? factoryJobs : []))
   select(
     keep
       ? {
@@ -296,7 +351,7 @@ function show(city: City, recording?: Recording) {
   )
   const partial = city.files.filter((f) => f.functions === null).length
   const messages = []
-  if (!city.files.length) messages.push('Inga JS- eller TS-filer i det här steget.')
+  if (!city.files.length) messages.push('Inga källfiler i det här steget.')
   if (city.skipped)
     messages.push(city.skipped + ' filer hoppades över på grund av gränser eller läsfel.')
   if (partial) messages.push(partial + ' filer kunde bara analyseras delvis.')
@@ -320,11 +375,18 @@ function openFolder(list: FileList) {
   const name = list[0].webkitRelativePath.split('/')[0]
   const inputs = [...list]
     .map((f) => [f.webkitRelativePath.slice(name.length + 1), f] as [string, File])
-    .filter(([p]) => supported.test(p) && !excluded.test(p))
+    .filter(([p]) => selected(p))
     .sort(([a], [b]) => a.localeCompare(b, 'en'))
-  const entries = inputs.filter(([, f]) => f.size <= 512 * 1024).slice(0, 800)
+  let size = 0
+  const entries = inputs
+    .filter(([, f]) => {
+      if (f.size > 512 * 1024 || size + f.size > 32 * 1024 * 1024) return false
+      size += f.size
+      return true
+    })
+    .slice(0, 800)
   if (!entries.length) {
-    notify('Ingen JS- eller TS-fil under 512 KiB hittades.')
+    notify('Ingen källfil under 512 KiB hittades.')
     return
   }
   busy = true
@@ -345,9 +407,30 @@ function openFolder(list: FileList) {
 function results() {
   const q = query.value.toLowerCase().trim()
   const list = (data?.files ?? [])
-    .filter((f) => f.path.toLowerCase().includes(q))
+    .filter(
+      (f) =>
+        f.path.toLowerCase().includes(q) ||
+        f.symbols?.some((s) => s.name.toLowerCase().includes(q)),
+    )
     .sort((a, b) => b.lines - a.lines)
-  get('results').replaceChildren(...list.map((f) => fileButton(f, true)))
+  get('results').replaceChildren(
+    ...list.map((f) => {
+      const button = fileButton(f, true)
+      const sym =
+        q &&
+        !f.path.toLowerCase().includes(q) &&
+        f.symbols?.find((s) => s.name.toLowerCase().includes(q))
+      if (sym) {
+        button.querySelector('small')!.textContent = sym.name + ' · ' + sym.line
+        button.onclick = () => {
+          finder.close()
+          select({ file: f.path, links: false })
+          scene?.focusLine(f.path, sym.line)
+        }
+      }
+      return button
+    }),
+  )
   if (!list.length) get('results').append(el('p', 'Inga matchande filer.'))
   get('results').scrollTop = 0
 }
@@ -392,6 +475,9 @@ for (const dialog of [
   get<HTMLDialogElement>('diffView'),
   get<HTMLDialogElement>('setup'),
   get<HTMLDialogElement>('profile'),
+  ...['places', 'source', 'analysis', 'activity', 'meeting'].map((id) =>
+    get<HTMLDialogElement>(id),
+  ),
 ]) {
   dialog.querySelector<HTMLButtonElement>('.close')!.onclick = () => dialog.close()
   dialog.onclick = (e) => {
@@ -518,8 +604,7 @@ async function refresh() {
     const history = (await response.json()) as Chronicle
     if (!local || busy || walking || request !== generation) return
     if (travel.open(history, true)) versionTag = response.headers.get('etag') ?? ''
-    else if (!history.frames.some((f) => f.files.length))
-      notify('Hittade inga JS- eller TS-filer i repot.')
+    else if (!history.frames.some((f) => f.files.length)) notify('Hittade inga källfiler i repot.')
   } catch {
     if (local) notify('Kontakten med Git bröts. Försöker igen…')
   } finally {
@@ -555,14 +640,51 @@ get('history').onclick = async () => {
     busy = false
   }
 }
+let factoryJobs: Task[] = [],
+  lastFactory = ''
+const setMeeting = meeting(
+  () => scene?.pose() ?? { x: 0, z: 0, walk: false, yaw: 0 },
+  (others) => scene?.others(others),
+  notify,
+)
+const openHarbor = harbor((city) => show(city), local)
+get('harbor').onclick = () => {
+  travel.pause()
+  spin(false)
+  openHarbor()
+}
 if (local) {
   refresh()
+  async function poll() {
+    if (!local) return
+    if (document.hidden) {
+      window.setTimeout(poll, 7000)
+      return
+    }
+    try {
+      const r = await fetch('./__factory', { headers: { 'X-Stad-Local': '1' } })
+      if (!r.ok) throw Error()
+      const jobs = await r.json()
+      if (!jobs) return
+      const key = JSON.stringify(jobs)
+      if (key !== lastFactory && local) {
+        lastFactory = key
+        factoryJobs = jobs
+        if (lastRecording?.live) showTasks(jobs)
+      }
+    } catch {
+      if (local) notify('Kunde inte hämta Factory-tråden. Kontrollera anslutningen.')
+    }
+    if (local) window.setTimeout(poll, 7000)
+  }
+  poll()
   window.setInterval(() => {
     if (travel.visible() || !latest) refresh()
   }, 2000)
 } else
   loadDemo().then(() => {
     if (data?.demo) {
+      if (location.hash === '#skargard') get('harbor').click()
       if (location.hash === '#historik') get('history').click()
       if (location.hash === '#trafik') get('traffic').click()
     }
@@ -646,5 +768,162 @@ profileFile.onchange = async () => {
     notify('Kunde inte läsa filen. Välj en V8-profil i .cpuprofile-format.')
   } finally {
     busy = false
+  }
+}
+
+const analysis = get<HTMLDialogElement>('analysis')
+let filter = 0
+const filters = [...get('filters').querySelectorAll('button')]
+function risks() {
+  const population = data.files
+  const measured = population.filter((f) => f.coverage !== undefined)
+  const cycles = population.filter((f) => f.cycle)
+  get('riskSummary').textContent =
+    population.length +
+    ' filer · ' +
+    cycles.length +
+    ' i cykler · ' +
+    measured.length +
+    ' med mätt testtäckning'
+  get('explanation').textContent = [
+    'Fler vägval ger högre uppskattad cyklomatisk komplexitet. Rost syns vid 30 eller fler, eller vid en importcykel.',
+    'Filer som via en eller flera importer leder tillbaka till sig själva. Välj ett hus för att följa kopplingarna.',
+    'Möjligen oanvända filer. Även startfiler, tester och dynamiska importer kan hamna här.',
+    'Andelen körda rader enligt LCOV styr husets belysning. Saknade mätningar räknas inte som noll.',
+  ][filter]
+  const list = [
+    population.filter((f) => f.complexity).sort((a, b) => b.complexity! - a.complexity!),
+    cycles,
+    population.filter((f) => f.orphan),
+    measured.sort((a, b) => a.coverage! - b.coverage!),
+  ][filter]
+  filters.forEach((b, i) => b.setAttribute('aria-pressed', String(filter === i)))
+  const buttons = list.map((f) => {
+    const b = fileButton(f, true)
+    b.querySelector('small')!.textContent = [
+      'K ' + f.complexity,
+      f.cycle?.length + ' filer',
+      f.lines + ' rader',
+      Math.round(100 * f.coverage!) + ' %',
+    ][filter]
+    b.onclick = () => {
+      analysis.close()
+      traffic = undefined
+      select({ file: f.path, links: false }, true)
+    }
+    return b
+  })
+  get('riskList').replaceChildren(
+    ...(buttons.length ? buttons : [el('p', 'Inga filer i den här kategorin.')]),
+  )
+  get('riskList').scrollTop = 0
+}
+filters.forEach(
+  (b, i) =>
+    (b.onclick = () => {
+      filter = i
+      risks()
+    }),
+)
+get('health').onclick = () => {
+  if (!data) return
+  travel.pause()
+  risks()
+  analysis.showModal()
+}
+const lcov = get<HTMLInputElement>('coverage')
+get('loadCoverage').onclick = () => lcov.click()
+lcov.onchange = async () => {
+  const file = lcov.files?.[0]
+  lcov.value = ''
+  if (!file) return
+  const city = data
+  const text = file.size < 12 * 1024 * 1024 ? await file.text() : ''
+  if (data !== city) return
+  const found = attachCoverage(city.files, text)
+  if (!found) {
+    get('riskSummary').textContent = 'Ingen matchande täckning. Välj lcov.info under 12 MiB.'
+    return
+  }
+  scene?.show(groups, lastRecording)
+  select(selection)
+  filter = 3
+  risks()
+}
+const activity = get<HTMLDialogElement>('activity'),
+  jobFile = get<HTMLInputElement>('jobFile')
+const states = {
+  work: 'Pågår',
+  proposal: 'Bygglov',
+  merged: 'Godkänt',
+  done: 'Avslutat',
+  failed: 'Fel',
+}
+function showTasks(items: Task[]) {
+  const list = items.map((t) => ({
+    ...t,
+    paths: t.paths.flatMap((path) => {
+      if (files.has(path)) return [path]
+      const matches = data.files.filter((f) => path.endsWith('/' + f.path))
+      return matches.length === 1 ? [matches[0].path] : []
+    }),
+  }))
+  scene?.activity(list)
+  get('jobs').toggleAttribute(
+    'data-error',
+    list.some((t) => t.state === 'failed'),
+  )
+  get('jobs').toggleAttribute(
+    'data-live',
+    list.some((t) => t.state === 'work'),
+  )
+  get('activitySummary').textContent =
+    (data.sample ? 'Exempel · ' : '') +
+    (list.length
+      ? list.length +
+        ' händelser. Gult visar bygglov, grönt godkända ändringar och rött fel. Välj en fil för att flyga dit.'
+      : 'Inga händelser här. Prova demoön Kajen eller öppna en händelsefil.')
+  get('workList').replaceChildren(
+    ...list.map((t) => {
+      const item = el('details')
+      const header = el('summary', '', 'file')
+      header.append(
+        dot(actorColor(t.actor)),
+        el('span', t.actor + ' · ' + t.title, 'path'),
+        el('small', states[t.state]),
+      )
+      item.append(header)
+      if (!t.paths.length) item.append(el('p', 'Ingen fil kunde kopplas till händelsen.'))
+      for (const path of t.paths) {
+        const b = fileButton(files.get(path)!, true)
+        b.onclick = () => {
+          activity.close()
+          select({ file: path, links: false }, true)
+        }
+        item.append(b)
+      }
+      return item
+    }),
+  )
+}
+get('jobs').onclick = () => {
+  if (!data) return
+  travel.pause()
+  activity.showModal()
+}
+get('loadJobs').onclick = () => jobFile.click()
+jobFile.onchange = async () => {
+  const file = jobFile.files?.[0]
+  jobFile.value = ''
+  if (!file) return
+  const city = data
+  try {
+    if (file.size > 5 * 1024 * 1024) throw Error()
+    const items = tasks(JSON.parse(await file.text()))
+    if (!items.length || city !== data) throw Error()
+    city.agentEvents = items
+    showTasks(items)
+  } catch {
+    get('activitySummary').textContent = 'Inga giltiga händelser. Välj en JSON-fil på högst 5 MiB.'
   }
 }

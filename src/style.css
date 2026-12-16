@@ -438,7 +438,8 @@ dialog p {
   font-size: 18px;
   font-weight: 560;
 }
-.file {
+.file,
+.symbol {
   width: 100%;
   text-align: left;
   justify-content: flex-start;
@@ -446,7 +447,8 @@ dialog p {
   font-size: 13px;
   font-weight: 450;
 }
-.file small {
+.file small,
+.symbol small {
   color: #92a7c3;
   margin-left: auto;
   font-size: 11px;

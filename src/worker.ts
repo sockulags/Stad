@@ -1,22 +1,17 @@
-import { analyze } from './analyze.ts'
-import type { City } from './model.ts'
-
+import { project } from './project.ts'
 self.onmessage = async ({
   data,
 }: {
   data: { name: string; entries: [string, File][]; skipped: number }
 }) => {
-  const files = []
+  const sources = new Map<string, string>()
   let skipped = data.skipped
-  const paths = new Set(data.entries.map(([p]) => p))
   for (const [path, file] of data.entries) {
     try {
-      files.push(analyze(path, await file.text(), paths))
+      sources.set(path, await file.text())
     } catch {
       skipped++
-      paths.delete(path)
     }
   }
-  for (const f of files) f.imports = f.imports.filter((p) => paths.has(p))
-  self.postMessage({ name: data.name, files, skipped } satisfies City)
+  self.postMessage(project(data.name, sources, skipped))
 }

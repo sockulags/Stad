@@ -7,6 +7,7 @@ export function streets(blocks: Block[], old?: Map<string, Lot>) {
   const animate: ((t: number) => void)[] = []
   const group = new T.Group()
   const cube = new T.BoxGeometry()
+  const silo = new T.CylinderGeometry(0.5, 0.5, 1, 16)
   const leaf = new T.IcosahedronGeometry(0.5)
   const batches = new Map<
     T.BufferGeometry,
@@ -85,7 +86,30 @@ export function streets(blocks: Block[], old?: Map<string, Lot>) {
       const roof = tint.clone().multiplyScalar(0.22).add(new T.Color(0x202b3e))
       part(a, h + 0.09, b, s * 0.45, 0.18, s * 0.51, roof)
       if (seed % 3 === 0) part(a + 0.22, h + 0.14, b - 0.12, s * 0.3, 0.27, s * 0.28, roof)
-      if (h > 4) {
+      if (l.file.path.endsWith('.sql')) {
+        for (const offset of [-0.24, 0.24]) {
+          part(a + offset * s, h + 0.52, b, s * 0.45, 1.04, s * 0.45, 0xaabbd0, silo)
+          part(a + offset * s, h + 1.04, b, s * 0.46, 0.08, s * 0.46, tint, silo)
+        }
+      } else if (l.file.path.endsWith('.py')) {
+        part(a, h + 0.2, b, s * 0.87, 0.24, s * 0.87, 0x317456)
+        for (let i = 0; i < 4; i++)
+          part(
+            a + ((i % 2) - 0.5) * s * 0.48,
+            h + 0.41,
+            b + (Math.floor(i / 2) - 0.5) * s * 0.48,
+            0.38,
+            0.48,
+            0.38,
+            i % 2 ? 0x4ab572 : 0x249779,
+            leaf,
+          )
+      } else if (l.file.path.endsWith('.rs')) {
+        part(a + 0.2, h + 0.19, b, s * 0.74, 0.38, s * 0.88, 0x987968)
+      } else if (l.file.path.endsWith('.cs')) {
+        part(a, h + 0.19, b, s * 0.92, 0.28, s * 0.92, 0xb4bdcf)
+        part(a, h + 0.47, b, s * 0.62, 0.28, s * 0.62, roof)
+      } else if (h > 4) {
         part(a, h + 0.28, b, s * 0.31, 0.22, s * 0.32, 0x304057)
         part(a, h + 0.79, b, 0.04, 0.94, 0.04, 0xaab5c9)
         part(a, h + 1.26, b, 0.098, 0.098, 0.098, 0xff5569)
