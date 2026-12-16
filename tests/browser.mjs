@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { serve } from '../scripts/stad.ts'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
@@ -51,11 +54,50 @@ test(
     assert.ok(!before.equals(after))
     await page.keyboard.press('Escape')
     await page.waitForSelector('#legend')
+    await page.click('#history')
+    await page.waitForSelector('#timeline')
+    assert.equal(await page.innerText('#step'), '23 / 23')
+    await page.locator('#position').press('Home')
+    assert.equal(await page.innerText('#count'), '93')
+    await page.click('#next')
+    await page.click('#diff')
+    await page.locator('#diffFiles .removed').first().click()
+    assert.equal(await page.innerText('#step'), '1 / 23')
+    assert.ok(await page.isVisible('#detail'))
+    await page.keyboard.press('Escape')
+    await page.click('#speed')
+    await page.click('#play')
+    await page.waitForFunction(() => document.querySelector('#position').value !== '0')
+    await page.click('#play')
+    await page.click('#endHistory')
+    assert.equal(await page.innerText('#count'), '108')
+    await page.click('#traffic')
+    await page.click('#trafficInfo')
+    assert.ok((await page.locator('#pairs .file').count()) > 5)
+    await page.locator('#pairs .file').first().click()
+    assert.ok((await page.innerText('#detail')).includes('stickprov'))
+    await page.click('#reset')
     const requests = []
     page.context().on('request', (req) => requests.push(req))
     await page.locator('#folder').setInputFiles(resolve('src'))
     await page.waitForFunction(() => document.querySelector('#projectName').textContent === 'src')
     assert.ok(Number(await page.innerText('#edges')) > 0)
+    const sample = {
+      nodes: [
+        { id: 1, callFrame: { url: 'file:///test/main.ts' }, children: [2] },
+        { id: 2, callFrame: { url: 'file:///test/model.ts' } },
+      ],
+      samples: [2, 2],
+    }
+    await page
+      .locator('#cpu')
+      .setInputFiles({
+        name: 'sample.cpuprofile',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(sample)),
+      })
+    await page.waitForSelector('#trafficInfo')
+    assert.equal(await page.innerText('#trafficSummary'), 'CPU-profil · 1 filpar')
     for (const request of requests) {
       assert.equal(request.method(), 'GET')
       assert.ok(request.url().startsWith(base + 'assets/worker-'))
@@ -72,6 +114,37 @@ test(
       const box = await page.locator(selector).boundingBox()
       assert.ok(box && box.x >= 0 && box.x + box.width <= 390)
     }
+    await page.click('#history')
+    await page.waitForSelector('#timeline')
+    const viewport = await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth])
+    assert.deepEqual(viewport, [390, 390])
+
+    const repo = mkdtempSync('.git-browser-')
+    t.after(() => rmSync(repo, { recursive: true, force: true }))
+    const git = (...args) => execFileSync('git', ['-C', repo, ...args])
+    git('init', '-q')
+    writeFileSync(resolve(repo, 'a.ts'), 'export const price=1')
+    git('add', 'a.ts')
+    git('-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '-qm', 'Initial')
+    const local = await serve(repo)
+    t.after(() => local.close())
+    const url = local.resolvedUrls.local[0]
+    assert.equal((await fetch(url + '__stad')).status, 403)
+    await page.goto(url + '?local=1')
+    await page.waitForSelector('#timeline')
+    assert.equal(await page.innerText('#count'), '1')
+    writeFileSync(resolve(repo, 'b.ts'), "import './a'")
+    await page.waitForFunction(() => document.querySelector('#count').textContent === '2')
+    assert.equal(await page.innerText('#added'), '+1')
+    assert.equal(await page.innerText('#edges'), '1')
+    await page.click('#prev')
+    assert.equal(await page.innerText('#count'), '1')
+    await page.click('#next')
+    rmSync(resolve(repo, 'b.ts'))
+    await page.waitForFunction(() => document.querySelector('#count').textContent === '1')
+    await page.click('#endHistory')
+    await page.click('#history')
+    await page.waitForSelector('#timeline')
     assert.deepEqual(errors, [])
   },
 )

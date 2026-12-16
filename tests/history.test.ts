@@ -61,3 +61,25 @@ test('a read-only snapshot of first-parent history resolves imports per revision
   assert.equal(read().history.frames.at(-2)?.title, 'Tredje')
   assert.equal(repository(root, 1)().history.frames.length, 2)
 })
+
+test('live edits rescale unusually tall files without changing addresses', () => {
+  const frame = {
+    id: 'live',
+    title: 'Worktree',
+    date: '',
+    skipped: 0,
+    files: ['a.ts', 'b.ts', 'c.ts', 'd.ts'].map((path, i) => ({
+      path,
+      lines: 1 + i,
+      imports: [],
+      functions: 1,
+    })),
+  }
+  const map = plan([frame])
+  const original = map.blocks[0].lots.find((l) => l.file.path === 'a.ts')!
+  frame.files[0].lines = 10000
+  const current = plan([frame], map.blocks).at(frame)[0].lots[0]
+  assert.equal(current.file.path, 'a.ts')
+  assert.deepEqual([current.x, current.z], [original.x, original.z])
+  assert.ok(current.h > original.h && current.h < 9)
+})

@@ -48,7 +48,10 @@ export function repository(directory: string, count = 24) {
       const [mode, , key, size] = line.slice(0, tab).split(/\s+/)
       if (mode.startsWith('100') && accept(path)) all.push({ path, key, size: Number(size) })
     }
-    const selected = all.filter((e) => e.size <= maxBytes).slice(0, limit)
+    const selected = all
+      .filter((e) => e.size <= maxBytes)
+      .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+      .slice(0, limit)
     const paths = new Set(selected.map((e) => e.path))
     const keyOf = (e: Entry) => e.key + ' ' + e.path
     // Read only previously unseen blobs, bounded batches, no worktree checkouts.

@@ -1,4 +1,5 @@
 import './style.css'
+import { profile, type Traffic } from './profile.ts'
 import './timeline.css'
 import { timeline, type Recording } from './timeline.ts'
 import type { Chronicle } from './history.ts'
@@ -30,6 +31,7 @@ import {
   SkipForward,
   Play,
   ChevronUp,
+  Activity,
 } from 'lucide'
 import { districts, excluded, supported, type City, type District, type Building } from './model.ts'
 import { createScene, type Selection } from './scene.ts'
@@ -61,6 +63,7 @@ const icons = {
   SkipForward,
   Play,
   ChevronUp,
+  Activity,
 }
 for (const el of document.querySelectorAll<HTMLElement>('[data-icon]')) {
   el.replaceWith(
@@ -87,6 +90,7 @@ const folder = get<HTMLInputElement>('folder'),
 const tip = get('tooltip'),
   detail = get('detail'),
   status = get('status')
+let traffic: Traffic | undefined
 let groups: District[] = []
 let data: City
 let files = new Map<string, Building>()
@@ -171,6 +175,24 @@ function inspect(file: Building) {
         change.kind,
       ),
     )
+  if (traffic) {
+    for (const [heading, side] of [
+      ['Anropar', 'from'],
+      ['Anropas av', 'to'],
+    ] as const) {
+      const pairs = traffic.flows.filter((pair) => pair[side] === file.path)
+      detail.append(el('h3', heading + ' · stickprov (' + pairs.length + ' filpar)'))
+      for (const pair of pairs) {
+        const f = files.get(side === 'from' ? pair.to : pair.from)
+        if (!f) continue
+        const btn = fileButton(f)
+        btn.querySelector('small')!.textContent = fmt(pair.count)
+        detail.append(btn)
+      }
+    }
+    detail.scrollTop = 0
+    return
+  }
   if (file.functions === null)
     detail.append(el('p', 'Kunde bara läsa antalet rader i den här filen.'))
   for (const [name, list] of [
@@ -192,11 +214,13 @@ function select(next: Selection, move = false, auto = false) {
   detail.hidden = !file
   if (file) inspect(file)
   const active = next.links || !!file
-  get('buildings').setAttribute('aria-pressed', String(!walking && !active))
-  get('links').setAttribute('aria-pressed', String(!walking && active))
+  get('trafficInfo').hidden = !traffic || !!file
+  get('traffic').setAttribute('aria-pressed', String(!!traffic))
+  get('buildings').setAttribute('aria-pressed', String(!traffic && !walking && !active))
+  get('links').setAttribute('aria-pressed', String(!traffic && !walking && active))
   for (const [i, btn] of [...get('groups').children].entries())
     btn.setAttribute('aria-pressed', String(i === next.district))
-  const count = scene?.select(next, move)
+  const count = scene?.select({ ...next, traffic }, move)
   if (count && count > 3000)
     notify('Fler än 3 000 beroenden. Välj en fil eller stadsdel för att se kopplingarna.')
   if (count === 0 && next.links && !file) notify('Inga lokala beroenden hittades i urvalet.')
@@ -220,7 +244,7 @@ let releases: Chronicle | undefined
 const compact = matchMedia('(max-width:850px), (max-height:600px)')
 compact.addEventListener('change', () => collapse(compact.matches))
 function show(city: City, recording?: Recording) {
-  if (!recording && !city.files.length) {
+  if (!recording && !city.files.length && !local) {
     notify('Hittade inga läsbara JS- eller TS-filer.')
     return
   }
@@ -230,6 +254,7 @@ function show(city: City, recording?: Recording) {
     local = false
     versionTag = ''
   } else if (recording.live) latest = city
+  traffic = undefined
   const keep = recording?.keepCamera
   lastRecording = recording
   setWalk(false)
@@ -366,6 +391,7 @@ for (const dialog of [
   finder,
   get<HTMLDialogElement>('diffView'),
   get<HTMLDialogElement>('setup'),
+  get<HTMLDialogElement>('profile'),
 ]) {
   dialog.querySelector<HTMLButtonElement>('.close')!.onclick = () => dialog.close()
   dialog.onclick = (e) => {
@@ -395,6 +421,7 @@ get('walk').onclick = () => {
   select({ links: false })
 }
 get('buildings').onclick = () => {
+  traffic = undefined
   setWalk(false)
   select({ district: selection.district, links: false })
 }
@@ -409,9 +436,10 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-key]')) {
 window.addEventListener('blur', () => scene?.keys.clear())
 window.addEventListener('keyup', (e) => scene?.keys.delete(e.code))
 document.addEventListener('focusin', () => {
-  if (guide.open || finder.open) scene?.keys.clear()
+  if (document.querySelector('dialog[open]')) scene?.keys.clear()
 })
 get('links').onclick = () => {
+  traffic = undefined
   setWalk(false)
   select({ district: selection.district, links: true })
 }
@@ -423,6 +451,7 @@ function spin(enabled: boolean) {
 }
 get('spin').onclick = () => spin(get('spin').getAttribute('aria-pressed') !== 'true')
 get('reset').onclick = () => {
+  traffic = undefined
   spin(false)
   select({ links: false })
   scene?.reset()
@@ -435,7 +464,10 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Escape') {
     travel.pause()
-    if (!selection.file) setWalk(false)
+    if (!selection.file) {
+      if (!walking) traffic = undefined
+      setWalk(false)
+    }
     select({ links: false }, !walking)
   }
   if (
@@ -454,7 +486,7 @@ function closeHistory() {
   generation++
   travel.hide()
   if (local) {
-    if (latest?.files.length) {
+    if (latest) {
       const snapshot = latest
       show(snapshot)
       local = true
@@ -528,4 +560,91 @@ if (local) {
   window.setInterval(() => {
     if (travel.visible() || !latest) refresh()
   }, 2000)
-} else loadDemo()
+} else
+  loadDemo().then(() => {
+    if (data?.demo) {
+      if (location.hash === '#historik') get('history').click()
+      if (location.hash === '#trafik') get('traffic').click()
+    }
+  })
+
+const profileDialog = get<HTMLDialogElement>('profile')
+const profileFile = get<HTMLInputElement>('cpu')
+function applyTraffic(stats: Traffic, source: string) {
+  if (!stats.matched) {
+    notify('Inga matchande anrop mellan filer. Kontrollera sökvägar och vald mapp.')
+    return
+  }
+  traffic = stats
+  get('trafficSummary').textContent = 'CPU-profil · ' + fmt(stats.flows.length) + ' filpar'
+  get('profileSource').textContent =
+    source +
+    ' · ' +
+    fmt(stats.matched) +
+    ' av ' +
+    fmt(stats.total) +
+    ' stickprov innehöll minst ett anrop mellan två filer i staden.'
+  get('pairs').replaceChildren(
+    ...stats.flows.slice(0, 150).map((pair) => {
+      const button = el('button', '', 'file')
+      button.title = pair.from + ' → ' + pair.to
+      button.append(
+        dot(colors.get(pair.from)!),
+        el('span', pair.from.split('/').pop() + ' → ' + pair.to.split('/').pop(), 'path'),
+        el('small', fmt(pair.count)),
+      )
+      button.onclick = () => {
+        profileDialog.close()
+        select({ links: false, file: pair.from }, true)
+      }
+      return button
+    }),
+  )
+  get('loadCPU').hidden = !!data.demo
+  select({ links: false })
+}
+get('trafficInfo').onclick = () => profileDialog.showModal()
+get('traffic').onclick = async () => {
+  if (!data || busy) return
+  if (traffic) {
+    traffic = undefined
+    select({ links: false })
+    return
+  }
+  if (travel.visible()) closeHistory()
+  if (!data.demo) {
+    profileFile.click()
+    return
+  }
+  busy = true
+  try {
+    const response = await fetch(import.meta.env.BASE_URL + 'traffic.json')
+    applyTraffic(await response.json(), 'Three.js r187 · 64 kuber, rotation och stråltest i Node')
+  } catch {
+    notify('Kunde inte läsa demoprofilen.')
+  } finally {
+    busy = false
+  }
+}
+get('loadCPU').onclick = () => {
+  profileDialog.close()
+  profileFile.click()
+}
+profileFile.onchange = async () => {
+  const file = profileFile.files?.[0]
+  profileFile.value = ''
+  if (!file || busy) return
+  if (file.size > 24 * 1024 * 1024) {
+    notify('Välj en CPU-profil på högst 24 MiB.')
+    return
+  }
+  busy = true
+  try {
+    const stats = profile(JSON.parse(await file.text()), new Set(files.keys()))
+    applyTraffic(stats, file.name)
+  } catch {
+    notify('Kunde inte läsa filen. Välj en V8-profil i .cpuprofile-format.')
+  } finally {
+    busy = false
+  }
+}

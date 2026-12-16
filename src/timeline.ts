@@ -105,11 +105,7 @@ export function timeline(
     const active = update && !panel.hidden
     if (active && (history.frames[i].id !== 'live' || diff.open)) return false
     if (!next.frames.some((f) => f.files.length)) return false
-    const newPlan = plan(next.frames)
-    // Keep old locations for same-path edits between live refreshes.
-    const paths = (p: Plan) => p.blocks.flatMap((b) => b.lots.map((l) => l.file.path)).sort()
-    if (!active || JSON.stringify(paths(newPlan)) !== JSON.stringify(paths(cityPlan)))
-      cityPlan = newPlan
+    cityPlan = plan(next.frames, active ? cityPlan.blocks : undefined)
     history = next
     panel.hidden = false
     get('history').setAttribute('aria-expanded', 'true')

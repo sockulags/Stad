@@ -6,9 +6,11 @@ import { Walker } from './walk.ts'
 import { towers } from './facade.ts'
 import { construction, transition } from './construction.ts'
 import type { Change } from './history.ts'
+import { trafficLights } from './traffic.ts'
+import type { Traffic } from './profile.ts'
 import { ground, streets } from './streets.ts'
 
-export type Selection = { file?: string; district?: number; links: boolean }
+export type Selection = { file?: string; district?: number; links: boolean; traffic?: Traffic }
 type Callbacks = {
   pick: (path?: string) => void
   district: (id: number) => void
@@ -29,15 +31,18 @@ function dispose(group: T.Object3D) {
 function roof(l: Lot) {
   return new T.Vector3(l.x, l.h + 0.24, l.z)
 }
-function connections(pairs: [Lot, Lot][], group: T.Group) {
+function connections(pairs: [Lot, Lot][], group: T.Group, weights?: number[]) {
   const paths = pairs.map(([from, to]) => {
     const a = roof(from),
       b = roof(to),
       peak = Math.max(a.y, b.y) + a.distanceTo(b) * 0.28 + 0.5
+    const offset = weights
+      ? new T.Vector3(a.z - b.z, 0, b.x - a.x).normalize().multiplyScalar(0.53)
+      : new T.Vector3()
     return new T.CubicBezierCurve3(
       a,
-      new T.Vector3(a.x, peak, a.z),
-      new T.Vector3(b.x, peak, b.z),
+      new T.Vector3(a.x, peak, a.z).add(offset),
+      new T.Vector3(b.x, peak, b.z).add(offset),
       b,
     )
   })
@@ -57,7 +62,11 @@ function connections(pairs: [Lot, Lot][], group: T.Group) {
   )
   group.add(lines)
   const geometry = new T.BufferGeometry()
-  const position = new T.BufferAttribute(new Float32Array(paths.length * 3), 3)
+  const pulses = paths.flatMap((path, i) => {
+    const count = weights ? Math.ceil(Math.log2(1 + weights[i])) : 1
+    return Array.from({ length: count }, (_, j) => ({ path, offset: j / count + i * 0.618 }))
+  })
+  const position = new T.BufferAttribute(new Float32Array(pulses.length * 3), 3)
   geometry.setAttribute('position', position)
   const points = new T.Points(
     geometry,
@@ -67,8 +76,8 @@ function connections(pairs: [Lot, Lot][], group: T.Group) {
   group.add(points)
   const v = new T.Vector3()
   return (time: number) => {
-    paths.forEach((path, i) => {
-      path.getPoint((time * 0.00032 + i * 0.618) % 1, v)
+    pulses.forEach(({ path, offset }, i) => {
+      path.getPoint((time * 0.00032 + offset) % 1, v)
       position.setXYZ(i, v.x, v.y, v.z)
     })
     position.needsUpdate = true
@@ -259,9 +268,10 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
   let related = new Set<string>()
   function paint() {
     lots.forEach((l, i) => {
-      const active = state.file
-        ? related.has(l.file.path)
-        : state.district === undefined || l.district.id === state.district
+      const active =
+        state.file || state.traffic
+          ? related.has(l.file.path)
+          : state.district === undefined || l.district.id === state.district
       const color = new T.Color(l.district.color)
       if (l.file.path === state.file || l === over)
         color.lerp(new T.Color(0xffffff), 0.58).multiplyScalar(1.7)
@@ -277,7 +287,37 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
     updateArcs = undefined
     related = new Set()
     const pairs: [Lot, Lot][] = []
-    if (state.links || state.file) {
+    if (state.traffic) {
+      const incoming = blocks.map(() => 0)
+      const weights: number[] = []
+      for (const flow of state.traffic.flows) {
+        const a = byPath.get(flow.from),
+          b = byPath.get(flow.to)
+        if (!a || !b) continue
+        if (state.file && flow.from !== state.file && flow.to !== state.file) continue
+        if (
+          state.district !== undefined &&
+          state.district !== a.district.id &&
+          state.district !== b.district.id
+        )
+          continue
+        related.add(flow.from)
+        related.add(flow.to)
+        incoming[b.district.id] += flow.count
+        if (pairs.length < 150) {
+          pairs.push([a, b])
+          weights.push(flow.count)
+        }
+      }
+      if (pairs.length) {
+        const cars = trafficLights(arcs, blocks, incoming)
+        const pulses = connections(pairs, arcs, weights)
+        updateArcs = (now) => {
+          cars?.(now)
+          pulses(now)
+        }
+      }
+    } else if (state.links || state.file) {
       for (const a of lots)
         for (const path of a.file.imports) {
           const b = byPath.get(path)
@@ -392,6 +432,7 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
         y = ((1 - p.y) * height) / 2
       el.hidden =
         !!state.file ||
+        !!state.traffic ||
         state.links ||
         state.district !== undefined ||
         width < 700 ||

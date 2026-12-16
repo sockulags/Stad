@@ -677,3 +677,60 @@ dialog p {
     border-left: 1px solid var(--line);
   }
 }
+#trafficInfo {
+  position: absolute;
+  top: var(--gap);
+  right: var(--gap);
+  padding: 10px 13px;
+  color: var(--mint);
+  font-size: 13px;
+  border-radius: 10px;
+}
+#trafficInfo:hover {
+  background: #18344a;
+}
+#pairs {
+  max-height: 34dvh;
+  overflow: auto;
+  scrollbar-width: thin;
+  margin-bottom: 12px;
+}
+#pairs small {
+  flex: none;
+}
+@media (max-width: 1020px) and (min-width: 851px) {
+  #modes button {
+    padding: 0 10px;
+  }
+  #legend {
+    bottom: 86px;
+  }
+}
+@media (max-width: 790px) {
+  #trafficInfo {
+    top: calc(var(--gap) + 35px);
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    padding: 7px 10px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 465px) {
+  #modes svg {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  #modes button {
+    padding: 0 5px;
+    font-size: 11px;
+  }
+  #legend {
+    width: 142px;
+  }
+  #legend:has(#groups[hidden]) #toggle {
+    font-size: 0;
+    gap: 0;
+  }
+}

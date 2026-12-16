@@ -13,7 +13,8 @@
     "test:browser": "node --test tests/browser.mjs",
     "stad": "node scripts/stad.ts",
     "prestad": "npm run build",
-    "releases": "node scripts/releases.ts"
+    "releases": "node scripts/releases.ts",
+    "profile": "npm run demo && node scripts/profile.ts"
   },
   "engines": {
     "node": ">=22.18"

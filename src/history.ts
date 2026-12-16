@@ -44,7 +44,7 @@ export function changes(previous: Building[] | undefined, current: Building[]): 
 
 // Allocate each path once, including demolished and future buildings.
 // The same number of lines has the same height throughout the whole recording.
-export function plan(frames: Revision[]) {
+export function plan(frames: Revision[], previous?: Block[]) {
   const peaks = new Map<string, Building>()
   for (const frame of frames)
     for (const file of frame.files) {
@@ -53,6 +53,19 @@ export function plan(frames: Revision[]) {
   const files = [...peaks.values()]
   const districtsAtPeak = districts(files)
   const blocks = layout(districtsAtPeak)
+  // Recalculate the scale when an edited file sets a new height record.
+  // If the plot set is unchanged, retain the previous live positions.
+  if (previous) {
+    const positions = new Map(previous.flatMap((b) => b.lots.map((l) => [l.file.path, l] as const)))
+    if (files.length === positions.size && files.every((f) => positions.has(f.path))) {
+      for (const block of blocks)
+        for (const l of block.lots) {
+          const { x, z } = positions.get(l.file.path)!
+          l.x = x
+          l.z = z
+        }
+    }
+  }
   const measure = dimensions(districtsAtPeak)
   return {
     blocks,
