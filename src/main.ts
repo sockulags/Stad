@@ -1,4 +1,7 @@
 import './style.css'
+import './timeline.css'
+import { timeline, type Recording } from './timeline.ts'
+import type { Chronicle } from './history.ts'
 import {
   createElement,
   Search,
@@ -22,6 +25,11 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
+  History,
+  SkipBack,
+  SkipForward,
+  Play,
+  ChevronUp,
 } from 'lucide'
 import { districts, excluded, supported, type City, type District, type Building } from './model.ts'
 import { createScene, type Selection } from './scene.ts'
@@ -48,6 +56,11 @@ const icons = {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
+  History,
+  SkipBack,
+  SkipForward,
+  Play,
+  ChevronUp,
 }
 for (const el of document.querySelectorAll<HTMLElement>('[data-icon]')) {
   el.replaceWith(
@@ -145,6 +158,19 @@ function inspect(file: Building) {
   metric(file.functions, 'Funktioner')
   metric(file.imports.length, 'Importer')
   detail.append(metrics)
+  const change = lastRecording?.changes.find((c) => c.path === file.path)
+  if (change)
+    detail.append(
+      el(
+        'p',
+        (change.kind === 'added' ? 'Ny fil' : 'Ändrad fil') +
+          ' · ' +
+          (change.delta > 0 ? '+' : '') +
+          change.delta +
+          ' rader',
+        change.kind,
+      ),
+    )
   if (file.functions === null)
     detail.append(el('p', 'Kunde bara läsa antalet rader i den här filen.'))
   for (const [name, list] of [
@@ -156,8 +182,9 @@ function inspect(file: Building) {
   }
   detail.scrollTop = 0
 }
-function select(next: Selection, move = false) {
+function select(next: Selection, move = false, auto = false) {
   if (!data) return
+  if (!auto && (next.file || move)) travel.pause()
   if (walking && move && next.file) setWalk(false)
   selection = next
   tip.hidden = true
@@ -182,21 +209,38 @@ function collapse(hide: boolean) {
   get('groups').hidden = hide
   get('toggle').setAttribute('aria-expanded', String(!hide))
 }
+const travel = timeline(show, (path) => select({ file: path, links: false }, true))
+let latest: City
+let lastRecording: Recording | undefined
+let versionTag = ''
+let local = location.hostname === '127.0.0.1' && new URLSearchParams(location.search).has('local')
+let watching = false
+let generation = 0
+let releases: Chronicle | undefined
 const compact = matchMedia('(max-width:850px), (max-height:600px)')
 compact.addEventListener('change', () => collapse(compact.matches))
-function show(city: City) {
-  if (!city.files.length) {
+function show(city: City, recording?: Recording) {
+  if (!recording && !city.files.length) {
     notify('Hittade inga läsbara JS- eller TS-filer.')
     return
   }
+  if (!recording) {
+    travel.hide()
+    latest = city
+    local = false
+    versionTag = ''
+  } else if (recording.live) latest = city
+  const keep = recording?.keepCamera
+  lastRecording = recording
   setWalk(false)
-  spin(false)
+  if (!keep) spin(false)
   data = city
-  groups = districts(data.files)
+  groups = recording?.frame.map((b) => b.district) ?? districts(data.files)
   files = new Map(city.files.map((f) => [f.path, f]))
   colors = new Map(groups.flatMap((g) => g.items.map((f) => [f.path, g.color] as const)))
   get('projectName').textContent = city.name
-  get('demoTag').hidden = !city.demo
+  get('demoTag').hidden = !city.demo && !local
+  get('demoTag').textContent = city.demo ? 'Demo' : recording && !recording.live ? 'Git' : 'Live'
   get('count').textContent = fmt(city.files.length)
   get('lines').textContent = fmt(city.files.reduce((n, f) => n + f.lines, 0))
   get('edges').textContent = fmt(city.files.reduce((n, f) => n + f.imports.length, 0))
@@ -204,16 +248,30 @@ function show(city: City) {
     ...groups.map((d) => {
       const btn = el('button')
       btn.append(dot(d.color), el('span', d.name, 'path'), el('small', String(d.items.length)))
+      btn.disabled = !d.items.length
       btn.onclick = () => chooseGroup(d.id)
       btn.title = d.name
       return btn
     }),
   )
-  collapse(compact.matches)
-  scene?.show(groups)
-  select({ links: false })
+  if (!keep) collapse(compact.matches)
+  scene?.show(groups, recording)
+  select(
+    keep
+      ? {
+          file: selection.file && files.has(selection.file) ? selection.file : undefined,
+          district: groups.some((g) => g.id === selection.district && g.items.length)
+            ? selection.district
+            : undefined,
+          links: selection.links,
+        }
+      : { links: false },
+    false,
+    true,
+  )
   const partial = city.files.filter((f) => f.functions === null).length
   const messages = []
+  if (!city.files.length) messages.push('Inga JS- eller TS-filer i det här steget.')
   if (city.skipped)
     messages.push(city.skipped + ' filer hoppades över på grund av gränser eller läsfel.')
   if (partial) messages.push(partial + ' filer kunde bara analyseras delvis.')
@@ -269,6 +327,7 @@ function results() {
   get('results').scrollTop = 0
 }
 get('search').onclick = () => {
+  travel.pause()
   query.value = ''
   results()
   finder.showModal()
@@ -287,18 +346,27 @@ query.onkeydown = (e) => {
   }
 }
 get('open').onclick = () => {
+  travel.pause()
   if (!busy) folder.click()
 }
 folder.onchange = () => {
   if (folder.files) openFolder(folder.files)
   folder.value = ''
 }
-get('help').onclick = () => guide.showModal()
+get('help').onclick = () => {
+  travel.pause()
+  guide.showModal()
+}
 get('demo').onclick = () => {
   guide.close()
   loadDemo()
 }
-for (const dialog of [guide, finder]) {
+for (const dialog of [
+  guide,
+  finder,
+  get<HTMLDialogElement>('diffView'),
+  get<HTMLDialogElement>('setup'),
+]) {
   dialog.querySelector<HTMLButtonElement>('.close')!.onclick = () => dialog.close()
   dialog.onclick = (e) => {
     const r = dialog.getBoundingClientRect()
@@ -312,6 +380,7 @@ for (const dialog of [guide, finder]) {
 get('toggle').onclick = () => collapse(!get('groups').hidden)
 function setWalk(enabled: boolean) {
   if (!scene || walking === enabled) return
+  if (enabled) travel.pause()
   walking = enabled
   spin(false)
   document.body.classList.toggle('walking', enabled)
@@ -359,12 +428,13 @@ get('reset').onclick = () => {
   scene?.reset()
 }
 document.addEventListener('keydown', (e) => {
-  if (guide.open || finder.open) return
+  if (document.querySelector('dialog[open]')) return
   if (e.key === '/' || ((e.metaKey || e.ctrlKey) && e.key === 'k')) {
     e.preventDefault()
     get('search').click()
   }
   if (e.key === 'Escape') {
+    travel.pause()
     if (!selection.file) setWalk(false)
     select({ links: false }, !walking)
   }
@@ -379,4 +449,83 @@ document.addEventListener('keydown', (e) => {
     scene?.keys.add(e.code)
   }
 })
-loadDemo()
+
+function closeHistory() {
+  generation++
+  travel.hide()
+  if (local) {
+    if (latest?.files.length) {
+      const snapshot = latest
+      show(snapshot)
+      local = true
+      get('demoTag').hidden = false
+      get('demoTag').textContent = 'Git'
+    }
+    versionTag = ''
+  } else if (latest) show(latest)
+}
+async function refresh() {
+  if (
+    !local ||
+    watching ||
+    busy ||
+    document.hidden ||
+    document.querySelector('dialog[open]') ||
+    walking
+  )
+    return
+  if (travel.visible() && !travel.atLive()) return
+  watching = true
+  const request = generation
+  try {
+    const response = await fetch('./__stad', {
+      headers: { 'X-Stad-Local': '1', 'If-None-Match': versionTag },
+    })
+    if (response.status === 304) return
+    if (!response.ok) throw Error('Kunde inte läsa Git')
+    const history = (await response.json()) as Chronicle
+    if (!local || busy || walking || request !== generation) return
+    if (travel.open(history, true)) versionTag = response.headers.get('etag') ?? ''
+    else if (!history.frames.some((f) => f.files.length))
+      notify('Hittade inga JS- eller TS-filer i repot.')
+  } catch {
+    if (local) notify('Kontakten med Git bröts. Försöker igen…')
+  } finally {
+    watching = false
+  }
+}
+get('endHistory').onclick = closeHistory
+get('history').onclick = async () => {
+  if (busy) return
+  if (travel.visible()) {
+    closeHistory()
+    return
+  }
+  if (local) {
+    setWalk(false)
+    await refresh()
+    return
+  }
+  if (!data?.demo) {
+    get<HTMLDialogElement>('setup').showModal()
+    return
+  }
+  busy = true
+  try {
+    releases ??= (await (
+      await fetch(import.meta.env.BASE_URL + 'releases.json')
+    ).json()) as Chronicle
+    travel.open(releases)
+  } catch (error) {
+    console.error(error)
+    notify('Det gick inte att öppna historiken.')
+  } finally {
+    busy = false
+  }
+}
+if (local) {
+  refresh()
+  window.setInterval(() => {
+    if (travel.visible() || !latest) refresh()
+  }, 2000)
+} else loadDemo()

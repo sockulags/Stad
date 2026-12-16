@@ -397,7 +397,7 @@ export function createScene(canvas: HTMLCanvasElement, overlay: HTMLElement, cb:
         width < 700 ||
         x < 65 ||
         x > width - 65 ||
-        y < 110 ||
+        y < 68 ||
         y > height - 55 ||
         occupied.some((a) => Math.abs(a.x - x) < 135 && Math.abs(a.y - y) < 50)
       if (!el.hidden) {

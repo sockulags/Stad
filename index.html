@@ -15,6 +15,9 @@
         ><span id="demoTag">Demo</span>
       </div>
       <div class="spacer"></div>
+      <button id="history" aria-label="Historik" aria-expanded="false" title="Öppna historik">
+        <i data-icon="History"></i><span>Historik</span>
+      </button>
       <button id="search" aria-label="Sök efter fil">
         <i data-icon="Search"></i><span>Sök fil…</span><kbd>/</kbd>
       </button>
@@ -88,6 +91,69 @@
       <div id="tooltip" class="panel" hidden></div>
       <div id="status" role="status" class="panel">Bygger staden…</div>
     </main>
+    <section id="timeline" hidden aria-label="Historik">
+      <div id="transport">
+        <button id="prev" class="square" aria-label="Föregående steg">
+          <i data-icon="SkipBack"></i>
+        </button>
+        <button id="play" class="square" aria-label="Spela historik">
+          <i data-icon="Play"></i>
+        </button>
+        <button id="next" class="square" aria-label="Nästa steg">
+          <i data-icon="SkipForward"></i>
+        </button>
+        <button id="speed" title="Uppspelningshastighet">1×</button>
+      </div>
+      <div id="track">
+        <div class="row">
+          <strong class="path" id="revision"></strong><small id="date"></small
+          ><small id="sha"></small><small id="step"></small>
+        </div>
+        <div id="scrub">
+          <div id="bars" aria-hidden="true"></div>
+          <input
+            id="position"
+            type="range"
+            min="0"
+            step="1"
+            value="0"
+            aria-label="Version i historiken"
+          />
+        </div>
+      </div>
+      <button id="diff" aria-label="Visa ändrade filer">
+        <span id="added"></span><span id="changed"></span><span id="removed"></span
+        ><i data-icon="ChevronUp"></i>
+      </button>
+      <button id="endHistory" class="square" aria-label="Stäng historik">
+        <i data-icon="X"></i>
+      </button>
+    </section>
+    <dialog id="diffView">
+      <div class="row">
+        <h2>Ändrade filer</h2>
+        <button class="close square" aria-label="Stäng"><i data-icon="X"></i></button>
+      </div>
+      <p id="diffFrom"></p>
+      <div id="diffFiles"></div>
+    </dialog>
+    <dialog id="setup">
+      <div class="row">
+        <h2>Öppna Git-historik</h2>
+        <button class="close square" aria-label="Stäng"><i data-icon="X"></i></button>
+      </div>
+      <p>
+        Webbläsarens mappväljare läser en ögonblicksbild. Kör följande i din lokala kopia av Stad
+        med Node 24 för att bläddra mellan commits och följa ändringar medan du kodar.
+      </p>
+      <pre>
+npm ci
+npm run stad -- /sökväg/till/repo</pre>
+      <p>
+        Öppna länken som skrivs ut i terminalen. Välj ett Git-repo med minst en commit. Dina data
+        stannar på datorn.
+      </p>
+    </dialog>
     <dialog id="finder">
       <div class="row">
         <i data-icon="Search"></i
@@ -127,7 +193,15 @@
         På gatunivå går du med WASD eller pilarna. Dra för att se dig omkring. Tryck Esc eller välj
         Byggnader för att återvända.
       </p>
-      <p>Demostaden visar sex moduler från Three.js.</p>
+      <p>
+        Välj <strong>Historik</strong> för att spela upp 23 utgåvor av sex moduler i Three.js.
+        Staplarna visar radantalet. Kranarna markerar upp till tre nya eller ändrade hus med stora
+        radförändringar. Klicka på ändringssiffrorna för att se alla berörda filer.
+      </p>
+      <p>
+        För egen Git-historik och sparade ändringar, kör
+        <code>npm run stad -- /sökväg/till/repo</code> i en lokal kopia av Stad.
+      </p>
       <button id="demo" class="primary"><i data-icon="RotateCcw"></i>Visa demostaden</button>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
